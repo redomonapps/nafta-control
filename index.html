@@ -12,16 +12,19 @@
   <script src="vendor/supabase.js"></script>
   <script type="module" src="app.js"></script>
 </head>
-<body>
+<body data-vista="espera">
   <header>
     <img src="logo.png" alt="Transportes Redomon" width="308" height="62">
     <h1>Control de combustible</h1>
-    <button type="button" id="salir" class="secundario" hidden>Salir</button>
+    <div class="enlaces">
+      <a id="planilla" class="enlace" target="_blank" rel="noopener noreferrer" hidden>Ver planilla</a>
+      <button type="button" id="salir" class="enlace" hidden>Salir</button>
+    </div>
   </header>
 
   <div class="sesion">
     <p id="acceso" class="estado" role="status" aria-live="polite"></p>
-    <button type="button" id="comprobar" hidden>Reintentar</button>
+    <button type="button" id="comprobar" class="secundario" hidden>Reintentar</button>
     <form id="ingreso" novalidate hidden>
       <h2>Ingresar</h2>
       <div class="campo">
@@ -41,114 +44,118 @@
   </div>
 
   <main id="app" hidden>
-    <section id="resumen" class="panel" aria-labelledby="resumen-titulo" hidden>
-      <div class="encabezado">
-        <h2 id="resumen-titulo">Resumen</h2>
-        <p id="mes" class="suave"></p>
-        <a id="planilla" class="boton secundario" target="_blank" rel="noopener noreferrer" hidden>Abrir en Google Sheets</a>
-      </div>
-      <dl class="indicadores">
-        <div><dt>Cargas</dt><dd id="total-cargas">—</dd></div>
-        <div><dt>Litros</dt><dd id="total-litros">—</dd></div>
-        <div><dt>Km recorridos</dt><dd id="total-km">—</dd></div>
-        <div><dt>Rendimiento (km/l)</dt><dd id="total-rendimiento">—</dd></div>
-      </dl>
-      <div class="encabezado">
-        <h3 id="ultimas-titulo">Últimas cargas</h3>
-        <button type="button" id="ver-todas" class="enlace">Ver todas</button>
-      </div>
-      <ul id="ultimas" aria-labelledby="ultimas-titulo"></ul>
-      <p id="estado-resumen" class="estado" role="status" aria-live="polite"></p>
-    </section>
-
-    <section class="carga" aria-label="Factura">
-      <div class="zona" id="zona">
-        <input type="file" id="archivo" accept="application/pdf,.pdf">
-        <label for="archivo">
-          <strong>Elegí la factura en PDF</strong>
-          <span>o soltala acá</span>
-        </label>
-      </div>
+    <section id="carga" data-paso="inicio" aria-labelledby="titulo-carga">
+      <h2 id="titulo-carga" class="g" tabindex="-1">Cargá una factura</h2>
       <p id="estado" class="estado" role="status" aria-live="polite"></p>
+
+      <div id="guardada" role="status" aria-live="polite"></div>
+
+      <div class="zona" id="zona">
+        <svg class="hoja-pdf solo-pc" viewBox="0 0 92 112" width="92" height="112" aria-hidden="true" focusable="false">
+          <path d="M8 4h52l24 24v80H8z" fill="#fff"/>
+          <path d="M60 4l24 24H60z" fill="#a9c3c8"/>
+          <path d="M20 44h44M20 56h52M20 68h36" fill="none" stroke="#8fb4bb" stroke-width="4"/>
+          <path d="M20 84h30v14H20z" fill="#b11042"/>
+          <path d="M58 91h14" fill="none" stroke="#023e49" stroke-width="5"/>
+        </svg>
+        <p id="soltar" class="solo-pc">Soltá el PDF acá</p>
+        <input type="file" id="archivo" accept="application/pdf,.pdf">
+        <label for="archivo" id="elegir">Elegir PDF</label>
+      </div>
+      <button type="button" id="a-mano" class="enlace">Cargar los datos a mano</button>
+
+      <form id="formulario" novalidate autocomplete="off">
+        <p id="editando-detalle" role="status" aria-live="polite" hidden></p>
+        <fieldset id="datos">
+          <div class="campos">
+            <div class="campo">
+              <label for="matricula">Matrícula</label>
+              <input id="matricula" name="matricula" type="text" list="matriculas" autocapitalize="characters" spellcheck="false" required aria-describedby="matricula-error">
+              <datalist id="matriculas"></datalist>
+              <p class="nota" id="matricula-error"></p>
+            </div>
+            <div class="campo">
+              <label for="fecha">Fecha</label>
+              <input id="fecha" name="fecha" type="date" required aria-describedby="fecha-error">
+              <p class="nota" id="fecha-error"></p>
+            </div>
+            <div class="campo">
+              <label for="km">Kilómetros</label>
+              <input id="km" name="km" type="text" inputmode="numeric" required aria-describedby="km-error">
+              <p class="nota" id="km-error"></p>
+            </div>
+            <div class="campo">
+              <label for="litros">Litros</label>
+              <input id="litros" name="litros" type="text" inputmode="decimal" required aria-describedby="litros-error">
+              <p class="nota" id="litros-error"></p>
+            </div>
+            <div class="campo ancho">
+              <label for="estacion">Estación</label>
+              <input id="estacion" name="estacion" type="text" required aria-describedby="estacion-error">
+              <p class="nota" id="estacion-error"></p>
+            </div>
+            <div class="campo">
+              <label for="factura">Factura</label>
+              <input id="factura" name="factura" type="text" autocapitalize="characters" required aria-describedby="factura-error">
+              <p class="nota" id="factura-error"></p>
+            </div>
+            <div class="campo">
+              <label for="chofer">Chofer (opcional)</label>
+              <input id="chofer" name="chofer" type="text" aria-describedby="chofer-error">
+              <p class="nota" id="chofer-error"></p>
+            </div>
+          </div>
+          <label class="casilla">
+            <input type="checkbox" id="es_inicial" name="es_inicial">
+            Es la primera carga de este camión (punto de partida)
+          </label>
+        </fieldset>
+        <div class="pie">
+          <div id="calculo" role="status" aria-live="polite"></div>
+          <p id="aviso-formulario" class="estado" role="status" aria-live="polite"></p>
+          <button type="submit" id="guardar" disabled>Guardar</button>
+          <button type="button" id="cancelar" class="enlace">Cancelar</button>
+        </div>
+      </form>
     </section>
 
-    <form id="formulario" class="panel" novalidate autocomplete="off">
-      <h2 id="titulo-formulario">Datos de la surtida</h2>
-      <p id="editando-detalle" role="status" aria-live="polite" hidden></p>
-      <fieldset id="datos">
-      <label class="casilla">
-        <input type="checkbox" id="es_inicial" name="es_inicial">
-        Es la primera carga de este camión (punto de partida)
-      </label>
-      <div class="campos">
-        <div class="campo ancho">
-          <label for="estacion">Estación</label>
-          <input id="estacion" name="estacion" type="text" required aria-describedby="estacion-error">
-          <p class="nota" id="estacion-error"></p>
+    <section id="tablero" aria-label="Tablero" hidden>
+      <div class="mes">
+        <div class="flota">
+          <p id="mes" class="suave"></p>
+          <p id="total-rendimiento" class="g" hidden></p>
+          <p id="total-texto"></p>
+          <p id="total-detalle" class="suave"></p>
         </div>
-        <div class="campo">
-          <label for="factura">Número de factura</label>
-          <input id="factura" name="factura" type="text" autocapitalize="characters" required aria-describedby="factura-error">
-          <p class="nota" id="factura-error"></p>
-        </div>
-        <div class="campo">
-          <label for="fecha">Fecha</label>
-          <input id="fecha" name="fecha" type="date" required aria-describedby="fecha-error">
-          <p class="nota" id="fecha-error"></p>
-        </div>
-        <div class="campo">
-          <label for="matricula">Matrícula</label>
-          <input id="matricula" name="matricula" type="text" list="matriculas" autocapitalize="characters" spellcheck="false" required aria-describedby="matricula-error">
-          <datalist id="matriculas"></datalist>
-          <p class="nota" id="matricula-error"></p>
-        </div>
-        <div class="campo">
-          <label for="km">Kilómetros</label>
-          <input id="km" name="km" type="text" inputmode="numeric" required aria-describedby="km-error">
-          <p class="nota" id="km-error"></p>
-        </div>
-        <div class="campo">
-          <label for="litros">Litros</label>
-          <input id="litros" name="litros" type="text" inputmode="decimal" required aria-describedby="litros-error">
-          <p class="nota" id="litros-error"></p>
-        </div>
-        <div class="campo">
-          <label for="chofer">Chofer (opcional)</label>
-          <input id="chofer" name="chofer" type="text" aria-describedby="chofer-error">
-          <p class="nota" id="chofer-error"></p>
+        <div>
+          <ul id="camiones" aria-label="Km por litro de cada camión"></ul>
+          <button type="button" id="ver-camiones" class="enlace" aria-controls="camiones" hidden></button>
         </div>
       </div>
-      </fieldset>
-      <p id="calculo" class="estado" role="status" aria-live="polite"></p>
-      <button type="submit" id="guardar" disabled>Guardar</button>
-      <button type="button" id="cancelar" class="secundario" hidden>Cancelar</button>
-      <p id="aviso-formulario" class="estado" role="status" aria-live="polite"></p>
-    </form>
+      <p id="estado-resumen" class="estado" role="status" aria-live="polite"></p>
 
-    <section id="listado" class="panel" aria-labelledby="listado-titulo" hidden>
-      <h2 id="listado-titulo" tabindex="-1">Listado de cargas</h2>
-      <div class="campo filtro">
-        <label for="filtro">Filtrar por matrícula</label>
-        <input id="filtro" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false">
+      <div class="titulo-cargas">
+        <h2 id="listado-titulo">Cargas</h2>
+        <div class="filtro">
+          <label for="filtro">Filtrar por matrícula</label>
+          <input id="filtro" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false">
+        </div>
       </div>
       <p id="estado-lista" class="estado" role="status" aria-live="polite"></p>
       <button type="button" id="reintentar" class="secundario" hidden>Reintentar</button>
-      <table id="tabla" hidden>
-        <thead>
-          <tr>
-            <th scope="col">Fecha</th>
-            <th scope="col">Matrícula</th>
-            <th scope="col">Km</th>
-            <th scope="col">Km recorridos</th>
-            <th scope="col">Litros</th>
-            <th scope="col">km/l</th>
-            <th scope="col">Estación</th>
-            <th scope="col">Factura</th>
-            <th scope="col">Chofer</th>
-            <th scope="col">Acciones</th>
+      <table id="tabla" role="table" aria-labelledby="listado-titulo" hidden>
+        <thead role="rowgroup">
+          <tr role="row">
+            <th scope="col" role="columnheader">Fecha</th>
+            <th scope="col" role="columnheader">Camión</th>
+            <th scope="col" role="columnheader">Estación</th>
+            <th scope="col" role="columnheader">Km recorridos</th>
+            <th scope="col" role="columnheader">Litros</th>
+            <th scope="col" role="columnheader">Km por litro</th>
+            <th scope="col" role="columnheader"><span class="oculto">Acciones</span></th>
           </tr>
         </thead>
-        <tbody id="filas"></tbody>
+        <tbody id="filas" role="rowgroup"></tbody>
       </table>
     </section>
   </main>

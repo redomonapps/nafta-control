@@ -2,14 +2,15 @@ import {
   extraerDatos, leerPdf, numeroKm, numeroLitros,
   MAXIMO, hayConfig, alCambiarSesion, ingresar, salir, estaHabilitado, listar, guardar, borrar,
   mensajeDeError, sesionVencida, normalizarMatricula, armarFila, etiquetaEstado,
-  ultimas, resumenDelMes, matriculasUsadas, enlacePlanilla, cargasHasta, compararCarga, inactiva,
+  resumenDelMes, matriculasUsadas, enlacePlanilla, cargasHasta, compararCarga, inactiva,
+  verCarga, camionesVisibles, peoresCamiones,
 } from './datos.js';
 
 const $ = (id) => document.getElementById(id);
 const formulario = $('formulario');
 const archivo = $('archivo');
-const zona = $('zona');
-const CAMPOS = ['estacion', 'factura', 'fecha', 'matricula', 'km', 'litros', 'chofer'];
+const panel = $('carga');
+const CAMPOS = ['matricula', 'fecha', 'km', 'litros', 'estacion', 'factura', 'chofer'];
 const NO_EN_INICIAL = ['estacion', 'factura', 'litros'];
 const MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Setiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 const ACTIVIDAD = 'redomon.actividad';
@@ -35,6 +36,10 @@ let esperaCalculo;
 let ultimaActividad = 0;
 let cerrandoPorInactividad = false;
 let avisoDeSalida = '';
+let tituloGuardada = '';
+let marcada = null; // id de la carga recién guardada
+let camiones = [];
+let todosLosCamiones = false;
 
 function hoy() {
   const d = new Date();
@@ -55,6 +60,44 @@ function decir(id, mensaje = '', tipo = '') {
 }
 const avisar = (mensaje, tipo) => decir('estado', mensaje, tipo);
 
+function crear(etiqueta, texto = '', clase = '') {
+  const elemento = document.createElement(etiqueta);
+  elemento.className = clase;
+  elemento.textContent = texto;
+  return elemento;
+}
+
+// El número grande con su unidad.
+function resultado(valor) {
+  const linea = crear('p', '', 'res');
+  linea.append(crear('span', rinde(valor), 'g'), ' km por litro');
+  return linea;
+}
+
+function pintarTitulo() {
+  const titulos = {
+    inicio: 'Cargá una factura',
+    revisar: editando !== null ? 'Editar carga' : hayDatosDeFactura ? 'Revisá los datos' : 'Cargá los datos',
+    guardada: tituloGuardada,
+  };
+  $('titulo-carga').textContent = titulos[panel.dataset.paso];
+}
+
+// Único lugar donde cambia el paso del panel. `foco`: el control a enfocar, o false para no moverlo.
+function irAPaso(paso, foco) {
+  const cambia = panel.dataset.paso !== paso;
+  panel.dataset.paso = paso;
+  const guardada = paso === 'guardada';
+  $('soltar').textContent = guardada ? 'Soltá la siguiente acá' : 'Soltá el PDF acá';
+  $('elegir').textContent = guardada ? 'Cargar otra factura' : 'Elegir PDF';
+  pintarTitulo();
+  if (foco === false || (!cambia && !foco)) return;
+  panel.scrollTop = 0;
+  // En pantallas chicas el panel está arriba de todo.
+  if (!window.matchMedia('(min-width: 62rem)').matches) window.scrollTo(0, 0);
+  (foco || $('titulo-carga')).focus({ preventScroll: true });
+}
+
 function anotar(nombre, mensaje = '', tipo = '') {
   const nota = $(`${nombre}-error`);
   nota.textContent = mensaje;
@@ -66,11 +109,9 @@ function anotar(nombre, mensaje = '', tipo = '') {
 function pintarBoton() {
   $('guardar').disabled = !hayConfig || leyendo || guardando;
   $('guardar').textContent = guardando ? 'Guardando…' : editando === null ? 'Guardar' : 'Guardar cambios';
-  $('cancelar').hidden = editando === null;
   $('cancelar').disabled = guardando;
-  $('titulo-formulario').textContent = editando === null ? 'Datos de la surtida' : 'Editar carga';
-  formulario.classList.toggle('editando', editando !== null);
   $('editando-detalle').hidden = editando === null;
+  pintarTitulo();
 }
 
 function aplicarObligatorios() {
@@ -118,7 +159,7 @@ function completar(datos) {
 function cortarCalculo() {
   calculo++;
   clearTimeout(esperaCalculo);
-  decir('calculo');
+  $('calculo').replaceChildren();
 }
 
 function programarCalculo() {
@@ -137,20 +178,17 @@ async function calcular(mio) {
     if (mio !== calculo) return;
     const { anterior, mayor } = compararCarga(filas, carga);
     const partes = [];
-    let tipo = '';
     if (!anterior) {
-      partes.push('No hay una carga anterior de este camión: falta la carga inicial.');
-      tipo = 'ojo';
+      partes.push(crear('p', 'No hay una carga anterior de este camión: falta la carga inicial.', 'estado ojo'));
     } else if (carga.km > anterior.km) {
       const km = carga.km - anterior.km;
-      const rendimiento = litros ? ` · ${rinde(km / litros)} km/l` : '';
-      partes.push(`${numero(km)} km desde el ${fechaCorta(anterior.fecha)}${rendimiento}`);
+      if (litros) partes.push(resultado(km / litros));
+      partes.push(crear('p', `${numero(km)} km desde el ${fechaCorta(anterior.fecha)}`));
     }
     if (mayor) {
-      partes.push(`Revisá los km: la carga del ${fechaCorta(mayor.fecha)} tiene ${numero(mayor.km)} km.`);
-      tipo = 'ojo';
+      partes.push(crear('p', `Revisá los km: la carga del ${fechaCorta(mayor.fecha)} tiene ${numero(mayor.km)} km.`, 'estado ojo'));
     }
-    decir('calculo', partes.join(' '), tipo);
+    $('calculo').replaceChildren(...partes);
   } catch (error) {
     if (mio === calculo) registrar(error); // es una ayuda: si falla, no molesta
   }
@@ -164,19 +202,20 @@ function cortarLectura() {
 }
 
 async function cargar(elegido) {
+  if (guardando) return;
+  if (elegido.type !== 'application/pdf' && !/\.pdf$/i.test(elegido.name)) {
+    avisar('Ese archivo no es un PDF. Elegí otro o completá los datos a mano.', 'mal');
+    return;
+  }
   cortarLectura();
+  desmarcar();
   const mio = turno;
   // Que no queden datos de la factura anterior ni de la carga que se editaba
   // (nunca se pisa con otra factura). Lo escrito a mano se respeta.
   if (hayDatosDeFactura || editando !== null) limpiar();
   origen = {};
   decir('aviso-formulario');
-  pintarBoton();
-
-  if (elegido.type !== 'application/pdf' && !/\.pdf$/i.test(elegido.name)) {
-    avisar('Ese archivo no es un PDF. Elegí otro o completá los datos a mano.', 'mal');
-    return;
-  }
+  if (panel.dataset.paso === 'guardada') irAPaso('inicio', false);
 
   avisar('Leyendo la factura…');
   leyendo = true;
@@ -186,9 +225,11 @@ async function cargar(elegido) {
     if (mio !== turno) return;
     if (!texto.trim()) {
       avisar('El PDF no tiene texto (parece escaneado). Completá los datos a mano.', 'mal');
+      irAPaso('revisar');
       return;
     }
     const faltan = completar(extraerDatos(texto));
+    irAPaso('revisar');
     if (faltan.length) {
       const nombres = faltan.map((nombre) => $(nombre).labels[0].textContent).join(', ');
       avisar(`Factura leída, pero falta completar: ${nombres}.`, 'ojo');
@@ -199,6 +240,7 @@ async function cargar(elegido) {
     if (mio !== turno) return;
     registrar(error);
     avisar('No pudimos leer el PDF (puede estar dañado o protegido). Completá los datos a mano.', 'mal');
+    irAPaso('revisar');
   } finally {
     if (mio === turno) {
       leyendo = false;
@@ -213,27 +255,28 @@ archivo.addEventListener('change', () => {
   if (elegido) cargar(elegido);
 });
 
-// Soltar un archivo fuera de la zona no tiene que abrirlo.
+// Un archivo soltado en cualquier parte nunca lo abre el navegador; con la app a la vista, se carga.
 const traeArchivos = (evento) => evento.dataTransfer?.types.includes('Files');
+const recibeArchivos = () => !$('app').hidden && !guardando && !dialogo.open;
 
 window.addEventListener('dragover', (evento) => {
   if (!traeArchivos(evento)) return;
   evento.preventDefault();
-  const enZona = zona.contains(evento.target);
-  evento.dataTransfer.dropEffect = enZona ? 'copy' : 'none';
-  zona.classList.toggle('encima', enZona);
+  const recibe = recibeArchivos();
+  evento.dataTransfer.dropEffect = recibe ? 'copy' : 'none';
+  panel.classList.toggle('encima', recibe);
 });
 
 window.addEventListener('dragleave', (evento) => {
-  if (!evento.relatedTarget) zona.classList.remove('encima');
+  if (!evento.relatedTarget) panel.classList.remove('encima');
 });
 
 window.addEventListener('drop', (evento) => {
   if (!traeArchivos(evento)) return;
   evento.preventDefault();
-  zona.classList.remove('encima');
+  panel.classList.remove('encima');
   const soltado = evento.dataTransfer.files[0];
-  if (soltado && zona.contains(evento.target)) cargar(soltado);
+  if (soltado && recibeArchivos()) cargar(soltado);
 });
 
 formulario.addEventListener('input', (evento) => {
@@ -286,21 +329,26 @@ formulario.addEventListener('submit', async (evento) => {
   guardando = true;
   $('datos').disabled = true;
   pintarBoton();
+  const eraEdicion = editando !== null;
   try {
-    await guardar(fila, editando);
+    const id = await guardar(fila, editando);
     if (miEpoca !== epoca) return;
-    // Si mientras tanto entró otra factura, el formulario ya es de ella.
+    marcada = id;
+    // Si mientras tanto se abrió otra carga, el formulario ya es de ella.
     if (miVersion === version) {
       limpiar();
       if (!leyendo) avisar('');
+      mostrarGuardada(id, fila.matricula, eraEdicion);
+    } else {
+      decir('aviso-formulario', 'Se guardó la carga anterior.', 'bien');
     }
-    decir('aviso-formulario', 'Guardado', 'bien');
     refrescar();
   } catch (error) {
     if (miEpoca !== epoca) return;
     registrar(error);
     const motivo = mensajeDeError(error);
-    decir('aviso-formulario', miVersion === version ? motivo : `No se guardó la carga anterior. ${motivo}`, 'mal');
+    const donde = panel.dataset.paso === 'revisar' ? 'aviso-formulario' : 'estado';
+    decir(donde, miVersion === version ? motivo : `No se guardó la carga anterior. ${motivo}`, 'mal');
     if (sesionVencida(error)) cerrarSesion(motivo);
   } finally {
     guardando = false;
@@ -309,17 +357,57 @@ formulario.addEventListener('submit', async (evento) => {
   }
 });
 
+// Paso «guardada»: la carga ya está; los números son un extra y si fallan no se avisa.
+async function mostrarGuardada(id, matricula, eraEdicion) {
+  const miEpoca = epoca;
+  const miVersion = version;
+  const chapita = crear('p');
+  chapita.append(crear('span', matricula, 'mat'));
+  $('guardada').replaceChildren(chapita);
+  tituloGuardada = eraEdicion ? 'Cambios guardados' : 'Carga guardada';
+  irAPaso('guardada');
+
+  try {
+    const carga = await verCarga(id);
+    if (!carga || miEpoca !== epoca || miVersion !== version) return;
+    if (carga.rendimiento == null) {
+      $('guardada').append(crear('p', etiquetaEstado(carga), 'sin-rinde'));
+    } else {
+      $('guardada').append(
+        resultado(carga.rendimiento),
+        crear('p', `${numero(carga.km_recorridos)} km con ${numero(carga.litros)} litros`),
+      );
+    }
+  } catch (error) {
+    registrar(error);
+  }
+}
+
 $('cancelar').addEventListener('click', () => {
   cortarLectura();
   limpiar();
+  irAPaso('inicio');
+});
+
+$('a-mano').addEventListener('click', () => {
+  cortarLectura();
+  limpiar();
+  desmarcar();
+  irAPaso('revisar', $('matricula'));
 });
 
 // Listado
+
+function desmarcar() {
+  marcada = null;
+  $('filas').querySelector('.nueva')?.classList.remove('nueva');
+}
 
 function editar(fila) {
   if ($('tabla').ariaBusy === 'true') return; // las filas a la vista pueden ser viejas
   cortarLectura(); // una lectura pendiente no puede escribir sobre la carga editada
   limpiar();
+  desmarcar();
   editando = fila.id;
   escribir(fila);
   $('es_inicial').checked = fila.es_inicial;
@@ -328,8 +416,7 @@ function editar(fila) {
   $('editando-detalle').textContent = `Estás editando la carga del ${fechaCorta(fila.fecha)} de ${fila.matricula} (${numero(fila.km)} km).`;
   pintarBoton();
   programarCalculo();
-  formulario.scrollIntoView();
-  $(fila.es_inicial ? 'fecha' : 'estacion').focus({ preventScroll: true });
+  irAPaso('revisar', $('matricula'));
 }
 
 function confirmarBorrado(detalle) {
@@ -355,7 +442,12 @@ async function eliminar(fila, control) {
   try {
     await borrar(fila.id);
     if (miEpoca !== epoca) return;
-    if (editando === fila.id) limpiar();
+    if (editando === fila.id) {
+      limpiar();
+      irAPaso('inicio', false);
+    } else if (panel.dataset.paso === 'guardada' && marcada === fila.id) {
+      irAPaso('inicio', false);
+    }
     refrescar('Carga borrada.');
   } catch (error) {
     if (miEpoca !== epoca) return;
@@ -368,39 +460,43 @@ async function eliminar(fila, control) {
 
 function filaDeTabla(fila) {
   const estado = etiquetaEstado(fila);
-  const recorridos = fila.km_recorridos == null ? '' : numero(fila.km_recorridos);
-  const celdas = [
-    ['Fecha', fechaCorta(fila.fecha)],
-    ['Matrícula', fila.matricula],
-    ['Km', numero(fila.km)],
-    ['Km recorridos', [recorridos, estado].filter(Boolean).join(' · '), estado === 'Revisar km' ? 'revisar' : ''],
-    ['Litros', fila.litros == null ? '—' : numero(fila.litros)],
-    ['km/l', fila.rendimiento == null ? '—' : rinde(fila.rendimiento)],
-    ['Estación', fila.estacion ?? '—', 'largo'],
-    ['Factura', fila.factura ?? '—', 'largo'],
-    ['Chofer', fila.chofer ?? '—', 'largo'],
-  ].map(([titulo, valor, clase = '']) => {
-    const celda = document.createElement('td');
-    celda.dataset.titulo = titulo;
-    celda.className = clase;
-    celda.textContent = valor;
-    return celda;
-  });
+  // Las clases «unidad» solo se ven en pantallas angostas, donde no hay encabezados de columna.
+  const unidad = (texto) => crear('span', texto, 'unidad');
+  const celda = (clase, ...partes) => {
+    const td = crear('td', '', clase);
+    td.setAttribute('role', 'cell');
+    td.append(...partes);
+    return td;
+  };
 
-  const acciones = document.createElement('td');
-  acciones.className = 'acciones';
+  const camion = crear('span', fila.matricula, 'mat');
+  const recorridos = crear('span');
+  if (fila.km_recorridos != null) recorridos.append(numero(fila.km_recorridos), unidad(' km'));
+  const odometro = crear('small');
+  odometro.append(unidad('odómetro '), `${numero(fila.km)} km`);
+  const litros = fila.litros == null ? [] : [numero(fila.litros), unidad(' litros')];
+  const rendimiento = fila.rendimiento == null ? ['—'] : [crear('b', rinde(fila.rendimiento)), unidad(' km/l')];
+
+  const acciones = celda('acciones');
   for (const [texto, accion] of [['Editar', editar], ['Borrar', eliminar]]) {
-    const control = document.createElement('button');
+    const control = crear('button', texto, 'secundario');
     control.type = 'button';
-    control.className = 'secundario';
-    control.textContent = texto;
     control.setAttribute('aria-label', `${texto} carga del ${fechaCorta(fila.fecha)} de ${fila.matricula}`);
     control.addEventListener('click', () => accion(fila, control));
     acciones.append(control);
   }
 
-  const tr = document.createElement('tr');
-  tr.append(...celdas, acciones);
+  const tr = crear('tr', '', fila.id === marcada ? 'nueva' : '');
+  tr.setAttribute('role', 'row');
+  tr.append(
+    celda('fecha', fechaCorta(fila.fecha)),
+    celda('camion', camion),
+    celda('estacion', fila.estacion ?? '—', crear('small', [fila.factura, fila.chofer].filter(Boolean).join(' · '))),
+    celda('recorridos', recorridos, odometro, crear('span', estado, estado === 'Revisar km' ? 'etiqueta revisar' : 'etiqueta')),
+    celda('litros', ...litros),
+    celda('rinde', ...rendimiento),
+    acciones,
+  );
   return tr;
 }
 
@@ -459,37 +555,46 @@ $('filtro').addEventListener('input', () => {
 
 // Resumen
 
-function pintarIndicadores(total) {
-  const hayDatos = total && total.cargas > 0;
-  $('total-cargas').textContent = hayDatos ? numero(total.cargas) : '—';
-  $('total-litros').textContent = hayDatos ? numero(total.litros, 1) : '—';
-  $('total-km').textContent = hayDatos && total.rendimiento !== null ? numero(total.km) : '—';
-  $('total-rendimiento').textContent = hayDatos && total.rendimiento !== null ? rinde(total.rendimiento) : '—';
+const cuantos = (n, unidad) => `${numero(n, 1)} ${unidad}${n === 1 ? '' : 's'}`;
+
+function filaDeCamion(camion, mejor, peores) {
+  const barra = crear('i');
+  barra.style.width = `${(camion.rendimiento / mejor) * 100}%`;
+  const via = crear('span', '', 'via');
+  via.setAttribute('aria-hidden', 'true');
+  via.append(barra);
+  const item = crear('li', '', peores.includes(camion.matricula) ? 'cam peor' : 'cam');
+  item.append(crear('span', camion.matricula, 'mat'), via, crear('b', rinde(camion.rendimiento)));
+  return item;
 }
 
-function itemDeResumen(fila) {
-  const parte = (etiqueta, texto, clase = '') => {
-    const elemento = document.createElement(etiqueta);
-    elemento.className = clase;
-    elemento.textContent = texto;
-    return elemento;
-  };
-  const estado = etiquetaEstado(fila);
-  const datos = parte('span', '', 'datos-carga');
-  datos.append(
-    parte('span', fila.km_recorridos == null ? '' : `${numero(fila.km_recorridos)} km`),
-    parte('span', fila.litros == null ? '' : `${numero(fila.litros, 1)} l`),
-    parte('span', fila.rendimiento == null ? '' : `${rinde(fila.rendimiento)} km/l`),
-  );
+function pintarCamiones() {
+  const peores = peoresCamiones(camiones);
+  $('camiones').replaceChildren(...camionesVisibles(camiones, todosLosCamiones)
+    .map((camion) => filaDeCamion(camion, camiones[0].rendimiento, peores)));
+  $('ver-camiones').hidden = camionesVisibles(camiones).length === camiones.length;
+  $('ver-camiones').textContent = todosLosCamiones ? 'Ver menos' : `Ver los ${camiones.length} camiones`;
+  $('ver-camiones').setAttribute('aria-expanded', String(todosLosCamiones));
+}
 
-  const item = document.createElement('li');
-  item.append(
-    parte('strong', fila.matricula),
-    parte('span', fechaCorta(fila.fecha), 'suave'),
-    parte('span', estado, estado === 'Revisar km' ? 'etiqueta revisar' : 'etiqueta'),
-    datos,
-  );
-  return item;
+$('ver-camiones').addEventListener('click', () => {
+  todosLosCamiones = !todosLosCamiones;
+  pintarCamiones();
+});
+
+// Sin `total` (sin datos todavía o con error) queda vacío.
+function pintarResumen(total) {
+  const hayRendimiento = total != null && total.rendimiento !== null;
+  $('total-rendimiento').hidden = !hayRendimiento;
+  $('total-rendimiento').textContent = hayRendimiento ? rinde(total.rendimiento) : '';
+  $('total-texto').textContent = !total ? '' : hayRendimiento
+    ? 'km por litro, toda la flota'
+    : 'El promedio aparece cuando un camión tiene dos cargas para comparar.';
+  const partes = total?.cargas ? [cuantos(total.cargas, 'carga'), cuantos(total.litros, 'litro')] : [];
+  if (partes.length && total.km) partes.push(`${numero(total.km)} km`);
+  $('total-detalle').textContent = partes.join(' · ');
+  camiones = total?.camiones ?? [];
+  pintarCamiones();
 }
 
 function quitarEnlace() {
@@ -500,8 +605,8 @@ function quitarEnlace() {
 function vaciarResumen() {
   pedidoResumen++;
   $('mes').textContent = '';
-  pintarIndicadores(null);
-  $('ultimas').replaceChildren();
+  todosLosCamiones = false;
+  pintarResumen(null);
   $('matriculas').replaceChildren();
   decir('estado-resumen');
   quitarEnlace();
@@ -525,17 +630,15 @@ async function cargarResumen() {
   }).catch(() => {});
 
   try {
-    const [total, filas] = await Promise.all([resumenDelMes(dia), ultimas(5)]);
+    const total = await resumenDelMes(dia);
     if (!vigente()) return;
     $('mes').textContent = `${MESES[Number(dia.slice(5, 7)) - 1]} ${dia.slice(0, 4)}`;
-    pintarIndicadores(total);
-    $('ultimas').replaceChildren(...filas.map(itemDeResumen));
-    decir('estado-resumen', filas.length ? '' : 'Todavía no hay cargas.');
+    pintarResumen(total);
+    decir('estado-resumen');
   } catch (error) {
     if (!vigente()) return;
     registrar(error);
-    pintarIndicadores(null);
-    $('ultimas').replaceChildren();
+    pintarResumen(null);
     decir('estado-resumen', mensajeDeError(error), 'mal');
     if (sesionVencida(error)) cerrarSesion(mensajeDeError(error));
   }
@@ -545,11 +648,6 @@ function refrescar(aviso) {
   cargarLista(aviso);
   cargarResumen();
 }
-
-$('ver-todas').addEventListener('click', () => {
-  $('listado').scrollIntoView();
-  $('listado-titulo').focus({ preventScroll: true });
-});
 
 // Inactividad. La marca se comparte entre pestañas; si localStorage falla, queda la de memoria.
 
@@ -602,10 +700,10 @@ setInterval(controlarInactividad, 60000);
 // Sesión
 
 function mostrar(vista) {
+  document.body.dataset.vista = vista;
   $('ingreso').hidden = vista !== 'ingreso';
   $('app').hidden = vista !== 'app';
-  $('listado').hidden = vista !== 'app' || !hayConfig;
-  $('resumen').hidden = vista !== 'app' || !hayConfig;
+  $('tablero').hidden = vista !== 'app' || !hayConfig;
   $('salir').hidden = !usuario;
   $('comprobar').hidden = true;
 }
@@ -617,6 +715,9 @@ function vaciar() {
   clearTimeout(esperaFiltro);
   cortarLectura();
   limpiar();
+  marcada = null;
+  $('guardada').replaceChildren();
+  irAPaso('inicio', false);
   if (dialogo.open) dialogo.close();
   vaciarTabla();
   vaciarResumen();

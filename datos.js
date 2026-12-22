@@ -47,13 +47,18 @@ export async function listar(matricula = '') {
   return { filas: filas.slice(0, MAXIMO), hayMas: filas.length > MAXIMO };
 }
 
-export const ultimas = (cuantas) => pedir(masNuevas(sb().from('rendimientos').select('*')).limit(cuantas));
+/** La fila calculada de una carga, o null. */
+export async function verCarga(id) {
+  const [fila] = await pedir(sb().from('rendimientos').select('*').eq('id', id).limit(1));
+  return fila ?? null;
+}
 
 // La base devuelve hasta 1000 filas por consulta: alcanza de sobra para un mes de la flota.
 export async function resumenDelMes(dia) {
   const { desde, hasta } = limitesDelMes(dia);
-  return resumir(await pedir(sb().from('rendimientos').select('es_inicial, litros, km_recorridos')
-    .gte('fecha', desde).lt('fecha', hasta)));
+  const filas = await pedir(sb().from('rendimientos').select('matricula, es_inicial, litros, km_recorridos')
+    .gte('fecha', desde).lt('fecha', hasta));
+  return { ...resumir(filas), camiones: porCamion(filas) };
 }
 
 export async function matriculasUsadas() {
@@ -75,9 +80,11 @@ async function unaFila(consulta) {
   if (!(await pedir(consulta.select('id'))).length) throw { code: 'no_existe' };
 }
 
+/** Devuelve el id de la carga guardada. */
 export async function guardar(datos, id) {
-  if (id == null) await pedir(sb().from('surtidas').insert(datos));
-  else await unaFila(sb().from('surtidas').update(datos).eq('id', id));
+  if (id == null) return (await pedir(sb().from('surtidas').insert(datos).select('id')))[0]?.id ?? null;
+  await unaFila(sb().from('surtidas').update(datos).eq('id', id));
+  return id;
 }
 
 export const borrar = (id) => unaFila(sb().from('surtidas').delete().eq('id', id));
@@ -143,6 +150,9 @@ export function limitesDelMes(dia) {
   return { desde: primero(anio, mes), hasta: mes === 12 ? primero(anio + 1, 1) : primero(anio, mes + 1) };
 }
 
+// Los km en cero o negativos son datos mal cargados: no sirven para el rendimiento.
+const rinde = (fila) => !fila.es_inicial && fila.km_recorridos > 0 && fila.litros > 0;
+
 /** Totales de filas de `rendimientos`. El punto de partida no es una carga. */
 export function resumir(filas) {
   let cargas = 0;
@@ -153,13 +163,38 @@ export function resumir(filas) {
     if (fila.es_inicial) continue;
     cargas++;
     litros += Number(fila.litros ?? 0);
-    // Los km en cero o negativos son datos mal cargados: no suman.
-    if (fila.km_recorridos > 0 && fila.litros > 0) {
+    if (rinde(fila)) {
       km += fila.km_recorridos;
       litrosConKm += Number(fila.litros);
     }
   }
   return { cargas, litros, km, rendimiento: litrosConKm ? km / litrosConKm : null };
+}
+
+/** Rendimiento de cada camión, de mayor a menor. Los que no tienen con qué calcularlo no aparecen. */
+export function porCamion(filas) {
+  const camiones = new Map();
+  for (const fila of filas.filter(rinde)) {
+    const camion = camiones.get(fila.matricula) ?? { matricula: fila.matricula, km: 0, litros: 0 };
+    camion.km += fila.km_recorridos;
+    camion.litros += Number(fila.litros);
+    camiones.set(fila.matricula, camion);
+  }
+  return [...camiones.values()]
+    .map((camion) => ({ ...camion, rendimiento: camion.km / camion.litros }))
+    .sort((a, b) => b.rendimiento - a.rendimiento || a.matricula.localeCompare(b.matricula));
+}
+
+/** Con la lista recortada quedan los mejores y siempre el peor (vienen ordenados de `porCamion`). */
+export const camionesVisibles = (camiones, todos = false, tope = 6) => (
+  todos || camiones.length <= tope ? camiones : [...camiones.slice(0, tope - 1), camiones.at(-1)]
+);
+
+/** Los de menor rendimiento, comparado como se muestra (2 decimales). Si empatan todos, ninguno. */
+export function peoresCamiones(camiones) {
+  const redondo = (camion) => Math.round(camion.rendimiento * 100);
+  if (camiones.length < 2 || redondo(camiones[0]) === redondo(camiones.at(-1))) return [];
+  return camiones.filter((c) => redondo(c) === redondo(camiones.at(-1))).map((c) => c.matricula);
 }
 
 /**
