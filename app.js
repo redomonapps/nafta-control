@@ -1,9 +1,9 @@
-import { extraerDatos, leerPdf, numeroKm, numeroLitros } from './lector.js';
 import {
+  extraerDatos, leerPdf, numeroKm, numeroLitros,
   MAXIMO, hayConfig, alCambiarSesion, ingresar, salir, estaHabilitado, listar, guardar, borrar,
   mensajeDeError, sesionVencida, normalizarMatricula, armarFila, etiquetaEstado,
   ultimas, resumenDelMes, matriculasUsadas, enlacePlanilla, cargasHasta, compararCarga, inactiva,
-} from './base.js';
+} from './datos.js';
 
 const $ = (id) => document.getElementById(id);
 const formulario = $('formulario');
@@ -685,18 +685,18 @@ $('comprobar').addEventListener('click', comprobarAcceso);
 
 $('ingreso').addEventListener('submit', async (evento) => {
   evento.preventDefault();
-  const mail = $('mail').value.trim();
+  const user = $('user').value.trim();
   const clave = $('clave').value;
-  if (!mail || !clave) {
-    decir('aviso-ingreso', 'Ingresá el mail y la contraseña.', 'mal');
-    $(mail ? 'clave' : 'mail').focus();
+  if (!user || !clave) {
+    decir('aviso-ingreso', 'Ingresá el user y la contraseña.', 'mal');
+    $(user ? 'clave' : 'user').focus();
     return;
   }
   $('entrar').disabled = true;
   decir('aviso-ingreso', 'Ingresando…');
   marcarActividad(); // antes de entrar: una marca vieja no puede cerrar la sesión nueva
   try {
-    await ingresar(mail, clave);
+    await ingresar(user, clave);
   } catch (error) {
     registrar(error);
     decir('aviso-ingreso', mensajeDeError(error), 'mal');

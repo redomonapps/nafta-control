@@ -9,7 +9,7 @@
   <title>Redomon | Control de combustible</title>
   <meta name="theme-color" content="#023e49">
   <link rel="stylesheet" href="estilos.css">
-  <script src="vendor/supabase/supabase.js"></script>
+  <script src="vendor/supabase.js"></script>
   <script type="module" src="app.js"></script>
 </head>
 <body>
@@ -25,11 +25,11 @@
     <form id="ingreso" novalidate hidden>
       <h2>Ingresar</h2>
       <div class="campo">
-        <label for="mail">Mail</label>
-        <input id="mail" name="mail" type="email" autocomplete="username" required>
+        <label for="user">User:</label>
+        <input id="user" name="user" type="text" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required>
       </div>
       <div class="campo">
-        <label for="clave">Contraseña</label>
+        <label for="clave">Contraseña:</label>
         <div class="con-boton">
           <input id="clave" name="clave" type="password" autocomplete="current-password" autocapitalize="off" spellcheck="false" required>
           <button type="button" id="ver-clave" class="secundario" aria-controls="clave" aria-label="Mostrar contraseña">Mostrar</button>

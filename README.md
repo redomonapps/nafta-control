@@ -1,117 +1,62 @@
 # Nafta Control
 
-Página web sencilla para registrar las cargas de combustible de una flota de camiones a partir de las facturas y calcular cuánto rinde cada uno.
+Página web para registrar las cargas de combustible de los camiones de Transportes Redomon. Se suelta la factura en PDF, se completa lo que falte y se guarda. Calcula los km recorridos y los km por litro, y mantiene al día una planilla de Google Sheets.
 
-## Problema
+**App:** https://redomonapps.github.io/nafta-control/
 
-La empresa carga combustible en varias estaciones y cada una manda su factura electrónica en PDF por mail. Los datos para saber cuánto consume cada camión ya vienen ahí, pero hay que juntarlos a mano.
+## Archivos
 
-## Objetivo
-
-Que una persona solo tenga que subir la factura y completar lo que falte. La app guarda los datos, calcula el rendimiento y mantiene al día una planilla de Google Sheets. Tiene que funcionar igual de bien en PC y en celular.
-
-## Cómo se usa
-
-1. Se suelta la factura en la página, o se elige desde el celular.
-2. La app lee el PDF y muestra el formulario ya completado.
-3. La persona revisa, completa lo que falte y guarda.
-4. Los datos quedan en la base de datos, con el rendimiento calculado.
-5. La planilla de Google Sheets se actualiza sola. Si hace falta un Excel, se descarga desde ahí.
-
-Si la app no puede leer una factura, los datos se cargan a mano en el mismo formulario.
-
-## Datos de cada surtida
-
-| Dato | Dónde está en la factura de muestra |
+| Archivo | Qué es |
 |---|---|
-| Estación de servicio | Encabezado (emisor) |
-| Número de factura | Encabezado (serie y número) |
-| Fecha | Datos del cliente |
-| Matrícula | Adenda |
-| Kilómetros | Adenda |
-| Litros | Detalle y adenda |
-| Chofer (opcional) | Adenda |
+| `index.html`, `estilos.css`, `logo.png` | La página |
+| `app.js` | Lo que hace la pantalla |
+| `datos.js` | Lee la factura, guarda en la base y calcula |
+| `base.sql` | Tablas y permisos de Supabase |
+| `planilla.gs` | Script de la planilla de Google |
+| `vendor/` | pdf.js y supabase-js |
 
-La misma factura no se puede cargar dos veces.
-
-## Google Sheets
-
-- Se actualiza cada vez que se guarda, corrige o borra una surtida en la app.
-- Km anterior, km recorridos, km por litro y observación son fórmulas: se recalculan solas.
-- Una corrección hecha en la hoja `Cargas` se guarda también en la base. Las altas y las bajas se hacen en la app.
-- Si Google no responde, la surtida queda guardada igual y se vuelve a enviar después.
-
-Instalación y detalles en [planilla/README.md](planilla/README.md).
-
-## Seguridad
-
-- Solo entran las personas con usuario y habilitadas. El registro público está cerrado.
-- Los permisos los controla la base (RLS), no la página: que el código sea público no da acceso a los datos.
-- `config.js` tiene solo la dirección y la clave pública de Supabase, que son visibles en cualquier página que lo use. Ninguna clave secreta va en este repositorio.
-- La página solo carga archivos propios y solo se conecta con Supabase (CSP). El PDF se lee en el navegador y no se envía.
-- La sesión se cierra a las 8 horas sin uso.
+GitHub Pages publica la rama `main`. El archivo vacío `.nojekyll` hace falta para que incluya `vendor/`.
 
 ## Cálculo
 
-Para cada matrícula, comparando con su surtida anterior:
-
 ```
-km recorridos = km de esta surtida - km de la surtida anterior
-rendimiento   = km recorridos / litros de esta surtida
+km recorridos = km de esta carga - km de la carga anterior del mismo camión
+km por litro  = km recorridos / litros de esta carga
 ```
 
-La primera surtida de cada camión, anterior a la puesta en marcha, se carga a mano como punto de partida.
+Supone que se llena el tanque en cada carga y que no falta ninguna factura. La primera carga de cada camión se ingresa a mano como punto de partida.
 
-El cálculo supone que se llena el tanque en cada surtida y que no falta ninguna factura.
+## Planilla
 
-## Estructura
+- En la hoja `Cargas` se puede corregir un dato: se guarda también en la app.
+- Las cargas se agregan y se borran solo desde la app.
+- Se puede filtrar, pero no ordenar: las fórmulas miran la fila de arriba.
+- Quien pueda editar la planilla puede cambiar los datos: compartirla solo con gente de confianza.
 
-```
-nafta-control/
-├── index.html            Pantalla: ingreso, factura, formulario y listado
-├── estilos.css           Diseño para PC y celular
-├── logo.png              Logo de la empresa
-├── app.js                Comportamiento de la pantalla
-├── lector.js             Saca los datos del PDF
-├── base.js               Acceso a la base de datos
-├── config.js             Dirección y clave pública de Supabase
-├── supabase/migrations/  Tablas, permisos, cálculo y envío a la planilla
-├── planilla/             Script de Google Sheets e instalación
-├── vendor/               pdf.js y supabase-js, incluidos en el repositorio
-└── tests/                Pruebas con facturas inventadas
-```
+## Seguridad
 
-- **Página:** HTML, CSS y JavaScript, sin framework ni compilación.
-- **Lectura del PDF:** pdf.js, dentro del navegador. El PDF no se envía a ningún servicio.
-- **Base de datos:** Supabase, con usuario y contraseña para entrar.
-- **Salida:** Google Sheets, actualizado automáticamente.
+Solo entran los usuarios habilitados y los permisos los controla la base. La clave que figura en `datos.js` es pública por diseño. Las claves secretas, las facturas y los datos reales no van en este repositorio.
 
-## Habilitar a una persona
+## Agregar un usuario
 
-1. En Supabase, `Authentication > Users`, crear el usuario con mail y contraseña.
-2. En el SQL Editor, con el mail de esa persona:
+En Supabase, `Authentication > Users`, crear el usuario con contraseña y `Auto Confirm User`. El mail es el user en minúsculas más `@redomon.invalid` (dirección interna, no recibe correo). Después, en el SQL Editor:
 
 ```sql
 insert into public.usuarios (user_id)
-select id from auth.users where email = 'persona@ejemplo.com';
+select id from auth.users where email = 'ana@redomon.invalid';
 ```
 
-## Por definir
+## Instalar desde cero
 
-- Formato de las facturas de las demás estaciones: por ahora hay una sola muestra.
-- Quiénes van a usar la app.
-- Qué hacer con las notas de crédito: hoy se leen como una factura común.
+1. Ejecutar `base.sql` en el SQL Editor de Supabase y poner la dirección y la clave pública del proyecto en `datos.js`, en `planilla.gs` y en la línea `Content-Security-Policy` de `index.html`.
+2. En una planilla nueva, `Extensiones > Apps Script`: pegar `planilla.gs` y el `appsscript.json` que está al final de ese archivo. Ejecutar `preparar` y aceptar los permisos.
+3. `Implementar > Nueva implementación > Aplicación web`, ejecutar como **Yo**, acceso **Cualquier persona**. No compartir la dirección que da.
+4. En el SQL Editor, con los datos reales:
 
-## Estado
-
-La app lee facturas, pide usuario, guarda las cargas, calcula el rendimiento y mantiene la planilla. Se publica con GitHub Pages desde la rama `main`.
-
-Para probarla en una PC hace falta Python:
-
-```
-python -m http.server 5173 --bind 127.0.0.1
+```sql
+select vault.create_secret('<dirección de la aplicación web>', 'planilla_url');
+select private.enviar_planilla();
+insert into public.ajustes (planilla_enlace) values ('<enlace de la planilla>');
 ```
 
-Después se abre http://localhost:5173. Las pruebas se corren con `npm test`.
-
-Las facturas, los audios y las planillas reales no se suben a este repositorio.
+Si cambia el script: pegarlo, ejecutar `preparar` y publicar una **nueva versión** desde `Administrar implementaciones`, así la dirección no cambia.

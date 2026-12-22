@@ -4,7 +4,7 @@
 // Lo que se corrige a mano se manda a la base, y la base reenvía la hoja.
 
 const HOJA = 'Cargas';
-// Los mismos datos públicos de config.js.
+// Los mismos datos públicos de datos.js.
 const SUPABASE_URL = 'https://glchbvoqmtvfyesjduct.supabase.co';
 const SUPABASE_CLAVE_PUBLICA = 'sb_publishable_wHcddLubHVasLYrw_LaTLQ_QKIC3j61';
 
@@ -244,3 +244,20 @@ function responder_(ok) {
   return ContentService.createTextOutput(JSON.stringify({ ok: ok }))
     .setMimeType(ContentService.MimeType.JSON);
 }
+
+/* Contenido de appsscript.json:
+{
+  "timeZone": "America/Montevideo",
+  "runtimeVersion": "V8",
+  "exceptionLogging": "STACKDRIVER",
+  "oauthScopes": [
+    "https://www.googleapis.com/auth/spreadsheets.currentonly",
+    "https://www.googleapis.com/auth/script.external_request",
+    "https://www.googleapis.com/auth/script.scriptapp"
+  ],
+  "webapp": {
+    "executeAs": "USER_DEPLOYING",
+    "access": "ANYONE_ANONYMOUS"
+  }
+}
+*/

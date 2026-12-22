@@ -1,9 +1,8 @@
-# Datos reales: facturas, audios y transcripciones no se suben
+# Datos reales y archivos de trabajo: no se suben
 privado/
+.claude/
 *.pdf
 *.ogg
 *.xlsx
 *.csv
-
-# Credenciales
 .env

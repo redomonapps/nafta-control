@@ -178,7 +178,7 @@ fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
 
 .campo label { display: block; margin-bottom: .25rem; font-weight: 600; }
 
-input[type="text"], input[type="date"], input[type="email"], input[type="password"] {
+input[type="text"], input[type="date"], input[type="password"] {
   display: block;
   width: 100%;
   min-width: 0;
