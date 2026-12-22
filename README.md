@@ -31,6 +31,7 @@ Supone que se llena el tanque en cada carga y que no falta ninguna factura. La p
 - En la hoja `Cargas` se puede corregir un dato: se guarda también en la app.
 - Las cargas se agregan y se borran solo desde la app.
 - Se puede filtrar, pero no ordenar: las fórmulas miran la fila de arriba.
+- La planilla consulta a la base seis veces por día, para que Supabase no pause el proyecto gratis por falta de uso. Ayuda, pero no es una garantía.
 - Quien pueda editar la planilla puede cambiar los datos: compartirla solo con gente de confianza.
 
 ## Seguridad

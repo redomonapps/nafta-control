@@ -198,6 +198,21 @@ export function peoresCamiones(camiones) {
 }
 
 /**
+ * Orden para revisar varias facturas: fecha y km, así cada carga se compara con la anterior.
+ * Cada una es {datos} (lo leído, o null). Las que no tienen fecha quedan al final, como se eligieron.
+ */
+export function ordenarFacturas(facturas) {
+  const conFecha = facturas.filter((f) => f.datos?.fecha);
+  conFecha.sort((a, b) => a.datos.fecha.localeCompare(b.datos.fecha) || (a.datos.km ?? Infinity) - (b.datos.km ?? Infinity) || 0);
+  return [...conFecha, ...facturas.filter((f) => !f.datos?.fecha)];
+}
+
+export function tituloDeTanda(guardadas, total) {
+  if (!guardadas) return 'No se guardó ninguna factura';
+  return `${guardadas} de ${total} ${total === 1 ? 'factura guardada' : 'facturas guardadas'}`;
+}
+
+/**
  * Compara una carga sin guardar con las del mismo camión (ordenadas como `cargasHasta`).
  * `anterior` es la que usaría la vista: lag(km) por fecha, km, id. Sin `id`, la carga es nueva.
  * `mayor` es una carga de esa fecha o antes con tantos km o más: algo para revisar.

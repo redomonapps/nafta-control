@@ -45,7 +45,12 @@
 
   <main id="app" hidden>
     <section id="carga" data-paso="inicio" aria-labelledby="titulo-carga">
-      <h2 id="titulo-carga" class="g" tabindex="-1">Cargá una factura</h2>
+      <h2 id="titulo-carga" class="g" tabindex="-1" aria-describedby="cola-numero cola-archivo">Cargá una factura</h2>
+      <div id="cola" hidden>
+        <p id="cola-numero"></p>
+        <p id="cola-archivo"></p>
+      </div>
+      <p id="aviso-tanda" class="estado" role="status" aria-live="polite"></p>
       <p id="estado" class="estado" role="status" aria-live="polite"></p>
 
       <div id="guardada" role="status" aria-live="polite"></div>
@@ -58,8 +63,8 @@
           <path d="M20 84h30v14H20z" fill="#b11042"/>
           <path d="M58 91h14" fill="none" stroke="#023e49" stroke-width="5"/>
         </svg>
-        <p id="soltar" class="solo-pc">Soltá el PDF acá</p>
-        <input type="file" id="archivo" accept="application/pdf,.pdf">
+        <p id="soltar" class="solo-pc">Soltá uno o varios PDF acá</p>
+        <input type="file" id="archivo" accept="application/pdf,.pdf" multiple>
         <label for="archivo" id="elegir">Elegir PDF</label>
       </div>
       <button type="button" id="a-mano" class="enlace">Cargar los datos a mano</button>
@@ -117,6 +122,7 @@
           <button type="button" id="cancelar" class="enlace">Cancelar</button>
         </div>
       </form>
+      <button type="button" id="terminar" class="enlace" hidden>Terminar acá</button>
     </section>
 
     <section id="tablero" aria-label="Tablero" hidden>

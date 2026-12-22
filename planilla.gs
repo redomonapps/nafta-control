@@ -63,9 +63,17 @@ function preparar() {
     .build());
   hoja.setConditionalFormatRules(reglas);
 
-  const instalado = ScriptApp.getProjectTriggers()
-    .some((disparador) => disparador.getHandlerFunction() === 'alEditar');
-  if (!instalado) ScriptApp.newTrigger('alEditar').forSpreadsheet(ss).onEdit().create();
+  const instalados = ScriptApp.getProjectTriggers().map((disparador) => disparador.getHandlerFunction());
+  if (!instalados.includes('alEditar')) ScriptApp.newTrigger('alEditar').forSpreadsheet(ss).onEdit().create();
+  if (!instalados.includes('consultar')) ScriptApp.newTrigger('consultar').timeBased().everyHours(4).create();
+}
+
+// Seis veces por día: Supabase pausa los proyectos gratis que tienen poca actividad.
+// La base responde reenviando la hoja, sin cambiar nada.
+function consultar() {
+  const respuesta = corregir_(null, {});
+  // Si falla, que figure como error en Ejecuciones y Google avise por mail.
+  if (!respuesta.ok) throw new Error(respuesta.error);
 }
 
 function doPost(e) {

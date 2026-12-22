@@ -200,6 +200,19 @@ body[data-vista="app"] .sesion > :not([hidden], :empty) { margin: .75rem 0; }
 #carga[data-paso="revisar"] .zona,
 #carga[data-paso="revisar"] #a-mano { display: none; }
 
+#carga[data-tanda="leyendo"] .zona,
+#carga[data-tanda="leyendo"] #a-mano { display: none; }
+
+#cola p { margin: 0; }
+#cola-numero { font-size: 1.125rem; font-weight: 700; }
+#cola-archivo { font-size: .8125rem; }
+#aviso-tanda:not(:empty) { margin-bottom: .25rem; }
+#guardada ul { max-height: min(14rem, 35vh); margin: .5rem 0 0; padding: 0; overflow-y: auto; list-style: none; }
+#guardada li { padding: .4rem 0; border-top: 1px solid var(--petroleo-claro); }
+#guardada li span { display: block; }
+#guardada li span:first-child { font-size: .8125rem; }
+#carga ul:focus-visible { outline: 3px solid #ff7d9f; outline-offset: 2px; }
+
 #formulario { display: flex; flex: 1 0 auto; flex-direction: column; margin-top: 1rem; }
 fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
 #editando-detalle { margin: 0 0 .75rem; font-weight: 600; }

@@ -3,7 +3,7 @@ import {
   MAXIMO, hayConfig, alCambiarSesion, ingresar, salir, estaHabilitado, listar, guardar, borrar,
   mensajeDeError, sesionVencida, normalizarMatricula, armarFila, etiquetaEstado,
   resumenDelMes, matriculasUsadas, enlacePlanilla, cargasHasta, compararCarga, inactiva,
-  verCarga, camionesVisibles, peoresCamiones,
+  verCarga, camionesVisibles, peoresCamiones, ordenarFacturas, tituloDeTanda,
 } from './datos.js';
 
 const $ = (id) => document.getElementById(id);
@@ -16,6 +16,10 @@ const MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', '
 const ACTIVIDAD = 'redomon.actividad';
 const POR_INACTIVIDAD = 'Se cerró la sesión por inactividad. Ingresá de nuevo.';
 const dialogo = $('confirmar');
+const NO_ES_PDF = 'Ese archivo no es un PDF. Elegí otro o completá los datos a mano.';
+const SIN_TEXTO = 'El PDF no tiene texto (parece escaneado). Completá los datos a mano.';
+const ILEGIBLE = 'No pudimos leer el PDF (puede estar dañado o protegido). Completá los datos a mano.';
+const EN_CURSO = 'Terminá con estas facturas antes de sumar otras.';
 
 let turno = 0; // solo vale la respuesta de la última factura elegida
 let version = 0; // cambia cada vez que se vacía el formulario
@@ -37,7 +41,10 @@ let ultimaActividad = 0;
 let cerrandoPorInactividad = false;
 let avisoDeSalida = '';
 let tituloGuardada = '';
-let marcada = null; // id de la carga recién guardada
+const marcadas = new Set(); // ids de las cargas recién guardadas
+let mostrada = null; // id de la carga que muestra el paso «guardada»
+// Varias facturas elegidas juntas; null con una sola. Lo que termina tarde compara que siga siendo la misma.
+let tanda = null;
 let camiones = [];
 let todosLosCamiones = false;
 
@@ -76,7 +83,7 @@ function resultado(valor) {
 
 function pintarTitulo() {
   const titulos = {
-    inicio: 'Cargá una factura',
+    inicio: tanda ? 'Leyendo las facturas' : 'Cargá una factura',
     revisar: editando !== null ? 'Editar carga' : hayDatosDeFactura ? 'Revisá los datos' : 'Cargá los datos',
     guardada: tituloGuardada,
   };
@@ -88,8 +95,8 @@ function irAPaso(paso, foco) {
   const cambia = panel.dataset.paso !== paso;
   panel.dataset.paso = paso;
   const guardada = paso === 'guardada';
-  $('soltar').textContent = guardada ? 'Soltá la siguiente acá' : 'Soltá el PDF acá';
-  $('elegir').textContent = guardada ? 'Cargar otra factura' : 'Elegir PDF';
+  $('soltar').textContent = guardada ? 'Soltá las siguientes acá' : 'Soltá uno o varios PDF acá';
+  $('elegir').textContent = guardada ? 'Cargar más facturas' : 'Elegir PDF';
   pintarTitulo();
   if (foco === false || (!cambia && !foco)) return;
   panel.scrollTop = 0;
@@ -108,8 +115,15 @@ function anotar(nombre, mensaje = '', tipo = '') {
 
 function pintarBoton() {
   $('guardar').disabled = !hayConfig || leyendo || guardando;
-  $('guardar').textContent = guardando ? 'Guardando…' : editando === null ? 'Guardar' : 'Guardar cambios';
+  const quedan = tanda !== null && tanda.indice < tanda.cola.length - 1;
+  $('guardar').textContent = guardando ? 'Guardando…'
+    : editando !== null ? 'Guardar cambios' : quedan ? 'Guardar y seguir' : 'Guardar';
   $('cancelar').disabled = guardando;
+  $('cancelar').textContent = tanda ? 'Saltear' : 'Cancelar';
+  $('terminar').hidden = !tanda;
+  $('terminar').disabled = guardando;
+  panel.dataset.tanda = !tanda ? '' : tanda.leyendo ? 'leyendo' : 'revisando';
+  $('cola').hidden = !tanda || tanda.leyendo;
   $('editando-detalle').hidden = editando === null;
   pintarTitulo();
 }
@@ -201,10 +215,27 @@ function cortarLectura() {
   avisar('');
 }
 
+const esPdf = (elegido) => elegido.type === 'application/pdf' || /\.pdf$/i.test(elegido.name);
+
+function avisarLectura(faltan) {
+  if (faltan.length) {
+    const nombres = faltan.map((nombre) => $(nombre).labels[0].textContent).join(', ');
+    avisar(`Factura leída, pero falta completar: ${nombres}.`, 'ojo');
+  } else {
+    avisar('Factura leída. Revisá que los datos estén bien.', 'bien');
+  }
+}
+
+function recibir(elegidos) {
+  if (guardando || !elegidos.length) return;
+  if (tanda) decir('aviso-tanda', EN_CURSO, 'ojo');
+  else if (elegidos.length > 1) cargarVarias(elegidos);
+  else cargar(elegidos[0]);
+}
+
 async function cargar(elegido) {
-  if (guardando) return;
-  if (elegido.type !== 'application/pdf' && !/\.pdf$/i.test(elegido.name)) {
-    avisar('Ese archivo no es un PDF. Elegí otro o completá los datos a mano.', 'mal');
+  if (!esPdf(elegido)) {
+    avisar(NO_ES_PDF, 'mal');
     return;
   }
   cortarLectura();
@@ -224,22 +255,17 @@ async function cargar(elegido) {
     const texto = await leerPdf(elegido);
     if (mio !== turno) return;
     if (!texto.trim()) {
-      avisar('El PDF no tiene texto (parece escaneado). Completá los datos a mano.', 'mal');
+      avisar(SIN_TEXTO, 'mal');
       irAPaso('revisar');
       return;
     }
     const faltan = completar(extraerDatos(texto));
     irAPaso('revisar');
-    if (faltan.length) {
-      const nombres = faltan.map((nombre) => $(nombre).labels[0].textContent).join(', ');
-      avisar(`Factura leída, pero falta completar: ${nombres}.`, 'ojo');
-    } else {
-      avisar('Factura leída. Revisá que los datos estén bien.', 'bien');
-    }
+    avisarLectura(faltan);
   } catch (error) {
     if (mio !== turno) return;
     registrar(error);
-    avisar('No pudimos leer el PDF (puede estar dañado o protegido). Completá los datos a mano.', 'mal');
+    avisar(ILEGIBLE, 'mal');
     irAPaso('revisar');
   } finally {
     if (mio === turno) {
@@ -249,10 +275,101 @@ async function cargar(elegido) {
   }
 }
 
+// Varias facturas: primero se leen todas y después se revisan de a una.
+// De cada archivo quedan el nombre y lo leído, nunca el archivo.
+async function cargarVarias(elegidos) {
+  cortarLectura();
+  desmarcar();
+  const pdfs = elegidos.filter(esPdf);
+  const mia = {
+    total: elegidos.length,
+    cola: pdfs.map(({ name }) => ({ nombre: name, datos: null, problema: '', error: null })),
+    sinCargar: elegidos.filter((f) => !esPdf(f)).map(({ name }) => ({ nombre: name, motivo: 'No es un PDF.' })),
+    guardadas: 0,
+    indice: 0,
+    leyendo: true,
+  };
+  tanda = mia;
+  leyendo = true;
+  mostrada = null;
+  limpiar();
+  $('guardada').replaceChildren();
+  irAPaso('inicio', $('titulo-carga'));
+
+  const leidas = [...mia.cola];
+  for (const [i, elegido] of pdfs.entries()) {
+    avisar(`Leyendo ${i + 1} de ${pdfs.length}…`);
+    try {
+      const texto = await leerPdf(elegido);
+      if (mia !== tanda) return;
+      if (texto.trim()) leidas[i].datos = extraerDatos(texto);
+      else leidas[i].problema = SIN_TEXTO;
+    } catch (error) {
+      if (mia !== tanda) return;
+      registrar(error);
+      leidas[i].problema = ILEGIBLE;
+    }
+  }
+  mia.cola = ordenarFacturas(leidas);
+  mia.leyendo = false;
+  leyendo = false;
+  mostrarSiguiente();
+}
+
+function mostrarSiguiente() {
+  const actual = tanda.cola[tanda.indice];
+  if (!actual) {
+    terminarTanda();
+    return;
+  }
+  limpiar();
+  const faltan = actual.datos ? completar(actual.datos) : [];
+  $('cola-numero').textContent = `Factura ${tanda.indice + 1} de ${tanda.cola.length}`;
+  $('cola-archivo').textContent = actual.nombre;
+  if (actual.problema) avisar(actual.problema, 'mal');
+  else avisarLectura(faltan);
+  irAPaso('revisar', $('titulo-carga'));
+}
+
+function vaciarTanda() {
+  tanda = null;
+  $('cola-numero').textContent = '';
+  $('cola-archivo').textContent = '';
+  decir('aviso-tanda');
+}
+
+// Fin de la tanda, completa o cortada: lo que no se guardó se lista con su motivo.
+function terminarTanda() {
+  const { cola, indice, sinCargar, guardadas, total } = tanda;
+  const faltantes = [
+    ...sinCargar,
+    ...cola.slice(indice).map(({ nombre, error }) => ({ nombre, motivo: error ?? 'Sin revisar' })),
+  ];
+  vaciarTanda();
+  cortarLectura();
+  limpiar();
+  mostrada = null;
+
+  $('guardada').replaceChildren();
+  if (faltantes.length) {
+    const lista = crear('ul');
+    lista.tabIndex = 0; // para poder recorrerla con el teclado
+    lista.setAttribute('aria-label', 'Facturas sin cargar');
+    lista.append(...faltantes.map(({ nombre, motivo }) => {
+      const item = crear('li');
+      item.append(crear('span', nombre), crear('span', motivo));
+      return item;
+    }));
+    $('guardada').append(crear('p', 'Sin cargar:'), lista);
+  }
+  tituloGuardada = tituloDeTanda(guardadas, total);
+  irAPaso('guardada', $('titulo-carga'));
+}
+
 archivo.addEventListener('change', () => {
-  const elegido = archivo.files[0];
+  const elegidos = [...archivo.files]; // copia: vaciar el input vacía la lista
   archivo.value = ''; // así se puede volver a elegir el mismo
-  if (elegido) cargar(elegido);
+  recibir(elegidos);
 });
 
 // Un archivo soltado en cualquier parte nunca lo abre el navegador; con la app a la vista, se carga.
@@ -264,7 +381,7 @@ window.addEventListener('dragover', (evento) => {
   evento.preventDefault();
   const recibe = recibeArchivos();
   evento.dataTransfer.dropEffect = recibe ? 'copy' : 'none';
-  panel.classList.toggle('encima', recibe);
+  panel.classList.toggle('encima', recibe && !tanda);
 });
 
 window.addEventListener('dragleave', (evento) => {
@@ -275,8 +392,7 @@ window.addEventListener('drop', (evento) => {
   if (!traeArchivos(evento)) return;
   evento.preventDefault();
   panel.classList.remove('encima');
-  const soltado = evento.dataTransfer.files[0];
-  if (soltado && recibeArchivos()) cargar(soltado);
+  if (recibeArchivos()) recibir([...evento.dataTransfer.files]);
 });
 
 formulario.addEventListener('input', (evento) => {
@@ -330,12 +446,18 @@ formulario.addEventListener('submit', async (evento) => {
   $('datos').disabled = true;
   pintarBoton();
   const eraEdicion = editando !== null;
+  const mia = tanda;
   try {
     const id = await guardar(fila, editando);
-    if (miEpoca !== epoca) return;
-    marcada = id;
-    // Si mientras tanto se abrió otra carga, el formulario ya es de ella.
-    if (miVersion === version) {
+    if (miEpoca !== epoca || mia !== tanda) return;
+    if (!mia) marcadas.clear();
+    marcadas.add(id);
+    if (mia) {
+      mia.guardadas++;
+      mia.indice++;
+      decir('aviso-tanda', `Guardada: ${fila.matricula} del ${fechaCorta(fila.fecha)}.`, 'bien');
+      mostrarSiguiente();
+    } else if (miVersion === version) { // si se abrió otra carga, el formulario ya es de ella
       limpiar();
       if (!leyendo) avisar('');
       mostrarGuardada(id, fila.matricula, eraEdicion);
@@ -344,9 +466,10 @@ formulario.addEventListener('submit', async (evento) => {
     }
     refrescar();
   } catch (error) {
-    if (miEpoca !== epoca) return;
+    if (miEpoca !== epoca || mia !== tanda) return;
     registrar(error);
     const motivo = mensajeDeError(error);
+    if (mia) mia.cola[mia.indice].error = motivo;
     const donde = panel.dataset.paso === 'revisar' ? 'aviso-formulario' : 'estado';
     decir(donde, miVersion === version ? motivo : `No se guardó la carga anterior. ${motivo}`, 'mal');
     if (sesionVencida(error)) cerrarSesion(motivo);
@@ -361,6 +484,7 @@ formulario.addEventListener('submit', async (evento) => {
 async function mostrarGuardada(id, matricula, eraEdicion) {
   const miEpoca = epoca;
   const miVersion = version;
+  mostrada = id;
   const chapita = crear('p');
   chapita.append(crear('span', matricula, 'mat'));
   $('guardada').replaceChildren(chapita);
@@ -383,13 +507,32 @@ async function mostrarGuardada(id, matricula, eraEdicion) {
   }
 }
 
-$('cancelar').addEventListener('click', () => {
+// El segundo clic de un doble clic no puede guardar ni saltear la factura siguiente, sin revisar.
+$('guardar').addEventListener('click', (evento) => {
+  if (evento.detail > 1) evento.preventDefault();
+});
+
+$('cancelar').addEventListener('click', (evento) => {
+  if (tanda) {
+    if (guardando || evento.detail > 1) return;
+    const { nombre, problema, error } = tanda.cola[tanda.indice];
+    tanda.sinCargar.push({ nombre, motivo: error ?? (problema ? 'No se pudo leer' : 'Salteada') });
+    tanda.indice++;
+    decir('aviso-tanda');
+    mostrarSiguiente();
+    return;
+  }
   cortarLectura();
   limpiar();
   irAPaso('inicio');
 });
 
+$('terminar').addEventListener('click', () => {
+  if (tanda && !guardando) terminarTanda();
+});
+
 $('a-mano').addEventListener('click', () => {
+  if (tanda) return;
   cortarLectura();
   limpiar();
   desmarcar();
@@ -399,12 +542,16 @@ $('a-mano').addEventListener('click', () => {
 // Listado
 
 function desmarcar() {
-  marcada = null;
-  $('filas').querySelector('.nueva')?.classList.remove('nueva');
+  marcadas.clear();
+  for (const fila of $('filas').querySelectorAll('.nueva')) fila.classList.remove('nueva');
 }
 
 function editar(fila) {
   if ($('tabla').ariaBusy === 'true') return; // las filas a la vista pueden ser viejas
+  if (tanda) {
+    decir('aviso-tanda', EN_CURSO, 'ojo');
+    return;
+  }
   cortarLectura(); // una lectura pendiente no puede escribir sobre la carga editada
   limpiar();
   desmarcar();
@@ -445,7 +592,7 @@ async function eliminar(fila, control) {
     if (editando === fila.id) {
       limpiar();
       irAPaso('inicio', false);
-    } else if (panel.dataset.paso === 'guardada' && marcada === fila.id) {
+    } else if (panel.dataset.paso === 'guardada' && mostrada === fila.id) {
       irAPaso('inicio', false);
     }
     refrescar('Carga borrada.');
@@ -486,7 +633,7 @@ function filaDeTabla(fila) {
     acciones.append(control);
   }
 
-  const tr = crear('tr', '', fila.id === marcada ? 'nueva' : '');
+  const tr = crear('tr', '', marcadas.has(fila.id) ? 'nueva' : '');
   tr.setAttribute('role', 'row');
   tr.append(
     celda('fecha', fechaCorta(fila.fecha)),
@@ -713,9 +860,11 @@ function vaciar() {
   epoca++;
   pedido++;
   clearTimeout(esperaFiltro);
+  vaciarTanda();
   cortarLectura();
   limpiar();
-  marcada = null;
+  marcadas.clear();
+  mostrada = null;
   $('guardada').replaceChildren();
   irAPaso('inicio', false);
   if (dialogo.open) dialogo.close();
