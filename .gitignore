@@ -1,0 +1,9 @@
+# Datos reales: facturas, audios y transcripciones no se suben
+privado/
+*.pdf
+*.ogg
+*.xlsx
+*.csv
+
+# Credenciales
+.env

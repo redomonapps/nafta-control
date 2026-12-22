@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="es-UY">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self' data:; connect-src 'self' https://glchbvoqmtvfyesjduct.supabase.co; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'self'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Redomon | Control de combustible</title>
+  <meta name="theme-color" content="#023e49">
+  <link rel="stylesheet" href="estilos.css">
+  <script src="vendor/supabase/supabase.js"></script>
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <header>
+    <img src="logo.png" alt="Transportes Redomon" width="308" height="62">
+    <h1>Control de combustible</h1>
+    <button type="button" id="salir" class="secundario" hidden>Salir</button>
+  </header>
+
+  <div class="sesion">
+    <p id="acceso" class="estado" role="status" aria-live="polite"></p>
+    <button type="button" id="comprobar" hidden>Reintentar</button>
+    <form id="ingreso" novalidate hidden>
+      <h2>Ingresar</h2>
+      <div class="campo">
+        <label for="mail">Mail</label>
+        <input id="mail" name="mail" type="email" autocomplete="username" required>
+      </div>
+      <div class="campo">
+        <label for="clave">Contraseña</label>
+        <div class="con-boton">
+          <input id="clave" name="clave" type="password" autocomplete="current-password" autocapitalize="off" spellcheck="false" required>
+          <button type="button" id="ver-clave" class="secundario" aria-controls="clave" aria-label="Mostrar contraseña">Mostrar</button>
+        </div>
+      </div>
+      <button type="submit" id="entrar">Entrar</button>
+      <p id="aviso-ingreso" class="estado" role="status" aria-live="polite"></p>
+    </form>
+  </div>
+
+  <main id="app" hidden>
+    <section id="resumen" class="panel" aria-labelledby="resumen-titulo" hidden>
+      <div class="encabezado">
+        <h2 id="resumen-titulo">Resumen</h2>
+        <p id="mes" class="suave"></p>
+        <a id="planilla" class="boton secundario" target="_blank" rel="noopener noreferrer" hidden>Abrir en Google Sheets</a>
+      </div>
+      <dl class="indicadores">
+        <div><dt>Cargas</dt><dd id="total-cargas">—</dd></div>
+        <div><dt>Litros</dt><dd id="total-litros">—</dd></div>
+        <div><dt>Km recorridos</dt><dd id="total-km">—</dd></div>
+        <div><dt>Rendimiento (km/l)</dt><dd id="total-rendimiento">—</dd></div>
+      </dl>
+      <div class="encabezado">
+        <h3 id="ultimas-titulo">Últimas cargas</h3>
+        <button type="button" id="ver-todas" class="enlace">Ver todas</button>
+      </div>
+      <ul id="ultimas" aria-labelledby="ultimas-titulo"></ul>
+      <p id="estado-resumen" class="estado" role="status" aria-live="polite"></p>
+    </section>
+
+    <section class="carga" aria-label="Factura">
+      <div class="zona" id="zona">
+        <input type="file" id="archivo" accept="application/pdf,.pdf">
+        <label for="archivo">
+          <strong>Elegí la factura en PDF</strong>
+          <span>o soltala acá</span>
+        </label>
+      </div>
+      <p id="estado" class="estado" role="status" aria-live="polite"></p>
+    </section>
+
+    <form id="formulario" class="panel" novalidate autocomplete="off">
+      <h2 id="titulo-formulario">Datos de la surtida</h2>
+      <p id="editando-detalle" role="status" aria-live="polite" hidden></p>
+      <fieldset id="datos">
+      <label class="casilla">
+        <input type="checkbox" id="es_inicial" name="es_inicial">
+        Es la primera carga de este camión (punto de partida)
+      </label>
+      <div class="campos">
+        <div class="campo ancho">
+          <label for="estacion">Estación</label>
+          <input id="estacion" name="estacion" type="text" required aria-describedby="estacion-error">
+          <p class="nota" id="estacion-error"></p>
+        </div>
+        <div class="campo">
+          <label for="factura">Número de factura</label>
+          <input id="factura" name="factura" type="text" autocapitalize="characters" required aria-describedby="factura-error">
+          <p class="nota" id="factura-error"></p>
+        </div>
+        <div class="campo">
+          <label for="fecha">Fecha</label>
+          <input id="fecha" name="fecha" type="date" required aria-describedby="fecha-error">
+          <p class="nota" id="fecha-error"></p>
+        </div>
+        <div class="campo">
+          <label for="matricula">Matrícula</label>
+          <input id="matricula" name="matricula" type="text" list="matriculas" autocapitalize="characters" spellcheck="false" required aria-describedby="matricula-error">
+          <datalist id="matriculas"></datalist>
+          <p class="nota" id="matricula-error"></p>
+        </div>
+        <div class="campo">
+          <label for="km">Kilómetros</label>
+          <input id="km" name="km" type="text" inputmode="numeric" required aria-describedby="km-error">
+          <p class="nota" id="km-error"></p>
+        </div>
+        <div class="campo">
+          <label for="litros">Litros</label>
+          <input id="litros" name="litros" type="text" inputmode="decimal" required aria-describedby="litros-error">
+          <p class="nota" id="litros-error"></p>
+        </div>
+        <div class="campo">
+          <label for="chofer">Chofer (opcional)</label>
+          <input id="chofer" name="chofer" type="text" aria-describedby="chofer-error">
+          <p class="nota" id="chofer-error"></p>
+        </div>
+      </div>
+      </fieldset>
+      <p id="calculo" class="estado" role="status" aria-live="polite"></p>
+      <button type="submit" id="guardar" disabled>Guardar</button>
+      <button type="button" id="cancelar" class="secundario" hidden>Cancelar</button>
+      <p id="aviso-formulario" class="estado" role="status" aria-live="polite"></p>
+    </form>
+
+    <section id="listado" class="panel" aria-labelledby="listado-titulo" hidden>
+      <h2 id="listado-titulo" tabindex="-1">Listado de cargas</h2>
+      <div class="campo filtro">
+        <label for="filtro">Filtrar por matrícula</label>
+        <input id="filtro" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false">
+      </div>
+      <p id="estado-lista" class="estado" role="status" aria-live="polite"></p>
+      <button type="button" id="reintentar" class="secundario" hidden>Reintentar</button>
+      <table id="tabla" hidden>
+        <thead>
+          <tr>
+            <th scope="col">Fecha</th>
+            <th scope="col">Matrícula</th>
+            <th scope="col">Km</th>
+            <th scope="col">Km recorridos</th>
+            <th scope="col">Litros</th>
+            <th scope="col">km/l</th>
+            <th scope="col">Estación</th>
+            <th scope="col">Factura</th>
+            <th scope="col">Chofer</th>
+            <th scope="col">Acciones</th>
+          </tr>
+        </thead>
+        <tbody id="filas"></tbody>
+      </table>
+    </section>
+  </main>
+
+  <dialog id="confirmar" aria-labelledby="confirmar-titulo" aria-describedby="confirmar-detalle">
+    <h2 id="confirmar-titulo">¿Borrar esta carga?</h2>
+    <p id="confirmar-detalle"></p>
+    <p>No se puede deshacer.</p>
+    <div class="botones">
+      <button type="button" id="confirmar-no" class="secundario" autofocus>Cancelar</button>
+      <button type="button" id="confirmar-si" class="peligro">Borrar</button>
+    </div>
+  </dialog>
+</body>
+</html>
