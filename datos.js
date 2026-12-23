@@ -89,6 +89,25 @@ export async function guardar(datos, id) {
 
 export const borrar = (id) => unaFila(sb().from('surtidas').delete().eq('id', id));
 
+// --- Facturas que llegaron por mail ---
+
+const sinResolver = (columnas) => sb().from('facturas_mail').select(columnas).is('resuelta_en', null);
+
+// Sin el pdf: la lista se consulta seguido y los archivos pesan.
+export const pendientesDeMail = () => pedir(sinResolver('id, nombre').order('recibida_en').order('id'));
+
+/** Los bytes del PDF, o null si ya no está pendiente. */
+export async function pdfDeMail(id) {
+  const [fila] = await pedir(sinResolver('pdf').eq('id', id).limit(1));
+  return fila?.pdf ? Uint8Array.from(atob(fila.pdf), (c) => c.charCodeAt(0)) : null;
+}
+
+export const resolverMail = (id) => pedir(sb().rpc('resolver_factura_mail', { p_id: id }));
+
+export const avisoDeMail = (cuantas) => (
+  cuantas === 1 ? 'Llegó 1 factura por mail' : `Llegaron ${cuantas} facturas por mail`
+);
+
 const VENCIDA = 'Tu sesión venció. Ingresá de nuevo.';
 
 export function mensajeDeError(error) {

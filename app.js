@@ -4,6 +4,7 @@ import {
   mensajeDeError, sesionVencida, normalizarMatricula, armarFila, etiquetaEstado,
   resumenDelMes, matriculasUsadas, enlacePlanilla, cargasHasta, compararCarga, inactiva,
   verCarga, camionesVisibles, peoresCamiones, ordenarFacturas, tituloDeTanda,
+  pendientesDeMail, pdfDeMail, resolverMail, avisoDeMail,
 } from './datos.js';
 
 const $ = (id) => document.getElementById(id);
@@ -30,6 +31,8 @@ let origen = {}; // RUT y estación de la factura leída o de la carga que se ed
 let editando = null;
 let leyendo = false;
 let guardando = false;
+let descartando = false;
+let pedidoMail = 0; // solo vale la última consulta de la bandeja
 let usuario; // undefined hasta saber si hay sesión
 let salidaPedida = false;
 let esperaFiltro;
@@ -114,14 +117,17 @@ function anotar(nombre, mensaje = '', tipo = '') {
 }
 
 function pintarBoton() {
-  $('guardar').disabled = !hayConfig || leyendo || guardando;
+  const ocupado = guardando || descartando;
+  $('guardar').disabled = !hayConfig || leyendo || ocupado;
   const quedan = tanda !== null && tanda.indice < tanda.cola.length - 1;
   $('guardar').textContent = guardando ? 'Guardando…'
     : editando !== null ? 'Guardar cambios' : quedan ? 'Guardar y seguir' : 'Guardar';
-  $('cancelar').disabled = guardando;
+  $('cancelar').disabled = ocupado;
   $('cancelar').textContent = tanda ? 'Saltear' : 'Cancelar';
   $('terminar').hidden = !tanda;
-  $('terminar').disabled = guardando;
+  $('terminar').disabled = ocupado;
+  $('descartar').hidden = !(tanda && !tanda.leyendo && tanda.cola[tanda.indice]?.mailId);
+  $('descartar').disabled = ocupado;
   panel.dataset.tanda = !tanda ? '' : tanda.leyendo ? 'leyendo' : 'revisando';
   $('cola').hidden = !tanda || tanda.leyendo;
   $('editando-detalle').hidden = editando === null;
@@ -275,16 +281,23 @@ async function cargar(elegido) {
   }
 }
 
+function cargarVarias(elegidos) {
+  cargarTanda(
+    elegidos.filter(esPdf).map((elegido) => ({ nombre: elegido.name, leer: () => elegido })),
+    elegidos.filter((f) => !esPdf(f)).map(({ name }) => ({ nombre: name, motivo: 'No es un PDF.' })),
+  );
+}
+
 // Varias facturas: primero se leen todas y después se revisan de a una.
-// De cada archivo quedan el nombre y lo leído, nunca el archivo.
-async function cargarVarias(elegidos) {
+// Cada una trae `leer` (da el PDF, o null si ya no está) y `mailId` si vino por mail.
+// En la cola quedan el nombre y lo leído, nunca el archivo.
+async function cargarTanda(facturas, sinCargar = []) {
   cortarLectura();
   desmarcar();
-  const pdfs = elegidos.filter(esPdf);
   const mia = {
-    total: elegidos.length,
-    cola: pdfs.map(({ name }) => ({ nombre: name, datos: null, problema: '', error: null })),
-    sinCargar: elegidos.filter((f) => !esPdf(f)).map(({ name }) => ({ nombre: name, motivo: 'No es un PDF.' })),
+    total: facturas.length + sinCargar.length,
+    cola: facturas.map(({ nombre, mailId }) => ({ nombre, mailId, datos: null, problema: '', error: null })),
+    sinCargar,
     guardadas: 0,
     indice: 0,
     leyendo: true,
@@ -297,10 +310,25 @@ async function cargarVarias(elegidos) {
   irAPaso('inicio', $('titulo-carga'));
 
   const leidas = [...mia.cola];
-  for (const [i, elegido] of pdfs.entries()) {
-    avisar(`Leyendo ${i + 1} de ${pdfs.length}…`);
+  for (const [i, { leer }] of facturas.entries()) {
+    avisar(`Leyendo ${i + 1} de ${facturas.length}…`);
+    let pdf;
     try {
-      const texto = await leerPdf(elegido);
+      pdf = await leer();
+    } catch (error) {
+      if (mia !== tanda) return;
+      registrar(error);
+      leidas[i].error = mensajeDeError(error); // sigue pendiente
+      if (sesionVencida(error)) return cerrarSesion(mensajeDeError(error));
+      continue;
+    }
+    if (mia !== tanda) return;
+    if (!pdf) {
+      leidas[i].error = 'Ya la revisó otra persona.';
+      continue;
+    }
+    try {
+      const texto = await leerPdf(pdf);
       if (mia !== tanda) return;
       if (texto.trim()) leidas[i].datos = extraerDatos(texto);
       else leidas[i].problema = SIN_TEXTO;
@@ -310,7 +338,9 @@ async function cargarVarias(elegidos) {
       leidas[i].problema = ILEGIBLE;
     }
   }
-  mia.cola = ordenarFacturas(leidas);
+  // Las que no se pudieron traer no se revisan.
+  mia.sinCargar.push(...leidas.filter((f) => f.error).map(({ nombre, error }) => ({ nombre, motivo: error })));
+  mia.cola = ordenarFacturas(leidas.filter((f) => !f.error));
   mia.leyendo = false;
   leyendo = false;
   mostrarSiguiente();
@@ -364,7 +394,103 @@ function terminarTanda() {
   }
   tituloGuardada = tituloDeTanda(guardadas, total);
   irAPaso('guardada', $('titulo-carga'));
+  cargarPendientes(); // las salteadas vuelven al aviso
 }
+
+// Bandeja de mail
+
+function pintarMail(cuantas) {
+  const texto = cuantas ? avisoDeMail(cuantas) : '';
+  // Reescribir el mismo texto haría que el lector de pantalla lo repita.
+  if ($('mail-texto').textContent !== texto) $('mail-texto').textContent = texto;
+  $('mail').hidden = !cuantas;
+}
+
+async function cargarPendientes() {
+  const mio = ++pedidoMail;
+  try {
+    const pendientes = await pendientesDeMail();
+    if (mio === pedidoMail) pintarMail(pendientes.length);
+  } catch (error) {
+    if (mio !== pedidoMail) return;
+    registrar(error); // es un extra: si falla, no se muestra nada
+    pintarMail(0);
+  }
+}
+
+// Consultar no cuenta como actividad: no toca la marca de inactividad.
+function mirarMail() {
+  if (document.hidden || !usuario || $('app').hidden || controlarInactividad()) return;
+  cargarPendientes();
+}
+setInterval(mirarMail, 5 * 60000);
+
+async function traerDeMail(id) {
+  const bytes = await pdfDeMail(id);
+  return bytes && new Blob([bytes]);
+}
+
+$('revisar-mail').addEventListener('click', async () => {
+  const boton = $('revisar-mail');
+  if (boton.disabled || tanda || guardando) return;
+  boton.disabled = true;
+  pedidoMail++; // una consulta anterior ya no sirve
+  const miEpoca = epoca;
+  const miTurno = turno;
+  const miVersion = version;
+  // Mientras se espera se puede elegir un archivo, editar una carga o salir.
+  const vigente = () => miEpoca === epoca && miTurno === turno && miVersion === version && !tanda;
+  try {
+    const pendientes = await pendientesDeMail(); // la lista a la vista puede ser vieja
+    if (!vigente()) return;
+    pintarMail(pendientes.length);
+    if (!pendientes.length) {
+      $('titulo-carga').focus({ preventScroll: true });
+      return;
+    }
+    cargarTanda(pendientes.map(({ id, nombre }) => ({ nombre, mailId: id, leer: () => traerDeMail(id) })));
+  } catch (error) {
+    if (!vigente()) return;
+    registrar(error);
+    avisar(mensajeDeError(error), 'mal');
+    if (sesionVencida(error)) cerrarSesion(mensajeDeError(error));
+  } finally {
+    boton.disabled = false;
+  }
+});
+
+$('descartar').addEventListener('click', async (evento) => {
+  if (!tanda || guardando || descartando || evento.detail > 1) return;
+  const mia = tanda;
+  const factura = mia.cola[mia.indice];
+  const sigue = () => mia === tanda && mia.cola[mia.indice] === factura;
+  const si = await confirmar({
+    titulo: '¿Descartar esta factura?',
+    detalle: factura.nombre,
+    nota: 'No vuelve a aparecer en la app. El mail original no se borra.',
+    boton: 'Descartar',
+  });
+  if (!si || !sigue()) return;
+  decir('aviso-formulario');
+  descartando = true;
+  pintarBoton();
+  try {
+    await resolverMail(factura.mailId);
+    if (!sigue()) return;
+    mia.sinCargar.push({ nombre: factura.nombre, motivo: 'Descartada' });
+    mia.indice++;
+    decir('aviso-tanda');
+    mostrarSiguiente();
+  } catch (error) {
+    if (!sigue()) return;
+    registrar(error);
+    decir('aviso-formulario', mensajeDeError(error), 'mal');
+    if (sesionVencida(error)) cerrarSesion(mensajeDeError(error));
+  } finally {
+    descartando = false;
+    pintarBoton();
+  }
+});
 
 archivo.addEventListener('change', () => {
   const elegidos = [...archivo.files]; // copia: vaciar el input vacía la lista
@@ -447,8 +573,11 @@ formulario.addEventListener('submit', async (evento) => {
   pintarBoton();
   const eraEdicion = editando !== null;
   const mia = tanda;
+  const mailId = mia?.cola[mia.indice].mailId;
   try {
     const id = await guardar(fila, editando);
+    // La carga ya está: si sacarla de la bandeja falla, no es un error de guardado.
+    if (mailId) await resolverMail(mailId).catch(registrar);
     if (miEpoca !== epoca || mia !== tanda) return;
     if (!mia) marcadas.clear();
     marcadas.add(id);
@@ -514,7 +643,7 @@ $('guardar').addEventListener('click', (evento) => {
 
 $('cancelar').addEventListener('click', (evento) => {
   if (tanda) {
-    if (guardando || evento.detail > 1) return;
+    if (guardando || descartando || evento.detail > 1) return;
     const { nombre, problema, error } = tanda.cola[tanda.indice];
     tanda.sinCargar.push({ nombre, motivo: error ?? (problema ? 'No se pudo leer' : 'Salteada') });
     tanda.indice++;
@@ -528,7 +657,7 @@ $('cancelar').addEventListener('click', (evento) => {
 });
 
 $('terminar').addEventListener('click', () => {
-  if (tanda && !guardando) terminarTanda();
+  if (tanda && !guardando && !descartando) terminarTanda();
 });
 
 $('a-mano').addEventListener('click', () => {
@@ -566,9 +695,12 @@ function editar(fila) {
   irAPaso('revisar', $('matricula'));
 }
 
-function confirmarBorrado(detalle) {
+function confirmar({ titulo, detalle, nota, boton }) {
   if (dialogo.open) return Promise.resolve(false);
+  $('confirmar-titulo').textContent = titulo;
   $('confirmar-detalle').textContent = detalle;
+  $('confirmar-nota').textContent = nota;
+  $('confirmar-si').textContent = boton;
   dialogo.returnValue = '';
   dialogo.showModal();
   return new Promise((resolver) => {
@@ -583,7 +715,12 @@ async function eliminar(fila, control) {
   if ($('tabla').ariaBusy === 'true') return;
   const miEpoca = epoca;
   const litros = fila.litros == null ? '' : `, ${numero(fila.litros)} litros`;
-  const si = await confirmarBorrado(`Carga del ${fechaCorta(fila.fecha)} de ${fila.matricula}: ${numero(fila.km)} km${litros}.`);
+  const si = await confirmar({
+    titulo: '¿Borrar esta carga?',
+    detalle: `Carga del ${fechaCorta(fila.fecha)} de ${fila.matricula}: ${numero(fila.km)} km${litros}.`,
+    nota: 'No se puede deshacer.',
+    boton: 'Borrar',
+  });
   if (!si || miEpoca !== epoca) return;
   control.disabled = true;
   try {
@@ -638,7 +775,8 @@ function filaDeTabla(fila) {
   tr.append(
     celda('fecha', fechaCorta(fila.fecha)),
     celda('camion', camion),
-    celda('estacion', fila.estacion ?? '—', crear('small', [fila.factura, fila.chofer].filter(Boolean).join(' · '))),
+    celda('estacion', fila.estacion ?? '—', crear('small', fila.chofer ?? '')),
+    fila.factura ? celda('factura', unidad('Factura '), fila.factura) : celda('factura vacia', '—'),
     celda('recorridos', recorridos, odometro, crear('span', estado, estado === 'Revisar km' ? 'etiqueta revisar' : 'etiqueta')),
     celda('litros', ...litros),
     celda('rinde', ...rendimiento),
@@ -794,6 +932,7 @@ async function cargarResumen() {
 function refrescar(aviso) {
   cargarLista(aviso);
   cargarResumen();
+  cargarPendientes();
 }
 
 // Inactividad. La marca se comparte entre pestañas; si localStorage falla, queda la de memoria.
@@ -840,6 +979,7 @@ for (const tipo of ['pointerdown', 'keydown', 'input', 'wheel', 'touchstart']) {
   window.addEventListener(tipo, huboActividad, { capture: true, passive: true });
 }
 document.addEventListener('visibilitychange', () => {
+  mirarMail();
   if (!document.hidden) controlarInactividad();
 });
 setInterval(controlarInactividad, 60000);
@@ -859,6 +999,9 @@ function mostrar(vista) {
 function vaciar() {
   epoca++;
   pedido++;
+  pedidoMail++;
+  pintarMail(0);
+  $('revisar-mail').disabled = false;
   clearTimeout(esperaFiltro);
   vaciarTanda();
   cortarLectura();

@@ -201,7 +201,16 @@ body[data-vista="app"] .sesion > :not([hidden], :empty) { margin: .75rem 0; }
 #carga[data-paso="revisar"] #a-mano { display: none; }
 
 #carga[data-tanda="leyendo"] .zona,
-#carga[data-tanda="leyendo"] #a-mano { display: none; }
+#carga[data-tanda="leyendo"] #a-mano,
+#carga[data-tanda="leyendo"] #mail,
+#carga[data-tanda="revisando"] #mail,
+#carga[data-paso="revisar"] #mail { display: none; }
+
+/* Facturas que llegaron por mail */
+#mail { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem .75rem; margin-top: 1rem; padding: .75rem; color: var(--tinta); background: var(--papel); border-left: 6px solid var(--bordo); border-radius: 7px; }
+#mail p { margin: 0; font-weight: 700; }
+#mail button { width: auto; min-height: 44px; margin: 0 0 0 auto; }
+#carga #mail button:focus-visible { outline-color: #0b57d0; }
 
 #cola p { margin: 0; }
 #cola-numero { font-size: 1.125rem; font-weight: 700; }
@@ -230,6 +239,7 @@ fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
 #calculo .estado { margin-top: .5rem; }
 #aviso-formulario:not(:empty) { margin: .75rem 0 0; }
 #guardar { margin-top: .75rem; font-size: 1.125rem; }
+.otras { display: flex; justify-content: center; gap: 1.25rem; }
 #guardada { margin-top: 1rem; }
 #guardada .mat { color: #fff; }
 #guardada .sin-rinde { margin-top: .75rem; font-size: 1.25rem; font-weight: 700; }
@@ -275,6 +285,8 @@ td.litros { order: 6; }
 td.estacion { order: 7; flex-basis: 100%; font-size: .875rem; color: var(--suave); }
 td.estacion small::before { content: " · "; }
 td.estacion small:empty { display: none; }
+td.factura { order: 7; flex-basis: 100%; font-size: .875rem; color: var(--suave); }
+td.factura.vacia { display: none; }
 td small { font-size: .8125rem; color: var(--suave); }
 td.acciones { order: 8; display: flex; gap: .5rem; flex-basis: 100%; margin-top: .25rem; }
 td button { flex: 1; min-height: 44px; margin: 0; padding: 0 .6rem; }
@@ -284,7 +296,10 @@ tr.nueva { background: #fbe6ec; }
 
 @container (min-width: 34rem) {
   .mes { grid-template-columns: 17rem minmax(0, 1fr); gap: 1.625rem; }
+}
 
+/* La tabla necesita más ancho: son 8 columnas con los botones. */
+@container (min-width: 40rem) {
   table { display: table; font-size: .875rem; overflow-wrap: normal; }
   thead { position: static; display: table-header-group; width: auto; height: auto; clip-path: none; }
   tbody { display: table-row-group; }
@@ -296,9 +311,11 @@ tr.nueva { background: #fbe6ec; }
   td.fecha { color: inherit; }
   td.estacion { font-size: inherit; color: inherit; overflow-wrap: anywhere; }
   td.estacion small::before { content: none; }
+  td.factura { font-size: inherit; color: inherit; white-space: nowrap; }
+  td.factura.vacia { display: table-cell; }
   td.estacion small, td.recorridos > span, td small { display: block; }
   td.recorridos > :empty { display: none; }
-  th:nth-child(n + 4):nth-child(-n + 6), td:nth-child(n + 4):nth-child(-n + 6) { text-align: right; }
+  th:nth-child(n + 5):nth-child(-n + 7), td:nth-child(n + 5):nth-child(-n + 7) { text-align: right; }
   td.rinde b { font-size: 1.125rem; }
   td.acciones { margin: 0; text-align: right; }
   td button { width: auto; min-height: 36px; margin: .1rem; font-size: .8125rem; }

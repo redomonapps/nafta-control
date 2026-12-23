@@ -8,7 +8,7 @@ const HOJA = 'Cargas';
 const SUPABASE_URL = 'https://glchbvoqmtvfyesjduct.supabase.co';
 const SUPABASE_CLAVE_PUBLICA = 'sb_publishable_wHcddLubHVasLYrw_LaTLQ_QKIC3j61';
 
-const ENCABEZADOS = ['Fecha', 'Matrícula', 'Chofer', 'Estación', 'N° de factura', 'Kilómetros',
+const ENCABEZADOS = ['Fecha', 'Matrícula', 'Chofer', 'Proveedor', 'N° de factura', 'Kilómetros',
   'Km anterior', 'Km recorridos', 'Litros', 'Km por litro', 'Observación', 'id'];
 const ANCHOS = [95, 110, 160, 220, 130, 120, 125, 145, 90, 125, 170, 60];
 const COLUMNA_ID = 12;

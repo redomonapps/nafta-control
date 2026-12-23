@@ -55,6 +55,13 @@
 
       <div id="guardada" role="status" aria-live="polite"></div>
 
+      <div role="status">
+        <div id="mail" hidden>
+          <p id="mail-texto"></p>
+          <button type="button" id="revisar-mail">Revisar</button>
+        </div>
+      </div>
+
       <div class="zona" id="zona">
         <svg class="hoja-pdf solo-pc" viewBox="0 0 92 112" width="92" height="112" aria-hidden="true" focusable="false">
           <path d="M8 4h52l24 24v80H8z" fill="#fff"/>
@@ -95,12 +102,12 @@
               <p class="nota" id="litros-error"></p>
             </div>
             <div class="campo ancho">
-              <label for="estacion">Estación</label>
+              <label for="estacion">Proveedor</label>
               <input id="estacion" name="estacion" type="text" required aria-describedby="estacion-error">
               <p class="nota" id="estacion-error"></p>
             </div>
             <div class="campo">
-              <label for="factura">Factura</label>
+              <label for="factura">N° de factura</label>
               <input id="factura" name="factura" type="text" autocapitalize="characters" required aria-describedby="factura-error">
               <p class="nota" id="factura-error"></p>
             </div>
@@ -119,7 +126,10 @@
           <div id="calculo" role="status" aria-live="polite"></div>
           <p id="aviso-formulario" class="estado" role="status" aria-live="polite"></p>
           <button type="submit" id="guardar" disabled>Guardar</button>
-          <button type="button" id="cancelar" class="enlace">Cancelar</button>
+          <div class="otras">
+            <button type="button" id="cancelar" class="enlace">Cancelar</button>
+            <button type="button" id="descartar" class="enlace" hidden>Descartar</button>
+          </div>
         </div>
       </form>
       <button type="button" id="terminar" class="enlace" hidden>Terminar acá</button>
@@ -154,7 +164,8 @@
           <tr role="row">
             <th scope="col" role="columnheader">Fecha</th>
             <th scope="col" role="columnheader">Camión</th>
-            <th scope="col" role="columnheader">Estación</th>
+            <th scope="col" role="columnheader">Proveedor</th>
+            <th scope="col" role="columnheader">N° de factura</th>
             <th scope="col" role="columnheader">Km recorridos</th>
             <th scope="col" role="columnheader">Litros</th>
             <th scope="col" role="columnheader">Km por litro</th>
@@ -169,7 +180,7 @@
   <dialog id="confirmar" aria-labelledby="confirmar-titulo" aria-describedby="confirmar-detalle">
     <h2 id="confirmar-titulo">¿Borrar esta carga?</h2>
     <p id="confirmar-detalle"></p>
-    <p>No se puede deshacer.</p>
+    <p id="confirmar-nota">No se puede deshacer.</p>
     <div class="botones">
       <button type="button" id="confirmar-no" class="secundario" autofocus>Cancelar</button>
       <button type="button" id="confirmar-si" class="peligro">Borrar</button>
